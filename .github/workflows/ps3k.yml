@@ -230,4 +230,4 @@ jobs:
           APK=$(ls android/ps3k-ui/app/build/outputs/apk/github/debug/*.apk | head -1)
           cp "$APK" ps3k-debug.apk
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest ps3k-debug.apk --prerelease --title "PS3K 0.1.${{ github.run_number }}-dev (debug)" --notes "Сборка из $(git rev-parse --short HEAD), $(date -u +%F)"
+          gh release create latest ps3k-debug.apk --latest --title "PS3K 0.1.${{ github.run_number }}-dev (debug)" --notes "Сборка из $(git rev-parse --short HEAD), $(date -u +%F)"
