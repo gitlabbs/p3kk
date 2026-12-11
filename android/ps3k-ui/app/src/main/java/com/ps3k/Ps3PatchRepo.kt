@@ -1045,6 +1045,8 @@ object Ps3PatchRepo {
      * on every call, not only on a revision bump, because it can go missing on its own (a new
      * data folder, a cleared patches directory) while the stored revision says all is done.
      */
+    @Volatile private var lastRetryAttempt = -60_000L
+
     fun ensureBundledPatches(context: Context) {
         val prefs = prefs(context)
         val storedRevision = prefs.getInt(KEY_BUNDLED_REVISION, 0)
@@ -1052,6 +1054,13 @@ object Ps3PatchRepo {
         val fileMissing = !java.io.File(patchesDir(), BUNDLED_FILE).isFile
         val needWrite = storedRevision < BUNDLED_REVISION || fileMissing
         if (!needWrite && retry.isEmpty()) return
+
+        // A retry-only pass (a database patch not downloaded yet) ran on every call, which is
+        // every few milliseconds on some paths, and logged a warning each time. Once a minute is
+        // plenty: the patch cannot turn on before the database arrives.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!needWrite && now - lastRetryAttempt < 60_000L) return
+        lastRetryAttempt = now
 
         var imported = 0
         if (needWrite) {

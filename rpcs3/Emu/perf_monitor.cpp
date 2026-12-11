@@ -3,6 +3,7 @@
 
 #include "Emu/System.h"
 #include "Emu/Cell/timers.hpp"
+#include "Emu/frame_stats.hpp"
 #include "util/cpu_stats.hpp"
 #include "util/sysinfo.hpp"
 #include "Utilities/Thread.h"
@@ -18,6 +19,8 @@ LOG_CHANNEL(perf_log, "PERF");
 #include <unistd.h>
 #include <map>
 #include <set>
+#include <vector>
+#include <algorithm>
 
 // The emulator's busy threads get every core back whenever something outside narrows them.
 //
@@ -200,6 +203,140 @@ namespace
 }
 #endif
 
+#ifdef ANDROID
+// Which threads are busy, on which core, and how long they wait for one.
+//
+// The process total says little: a phone whose cores are 30% busy overall can still be limited by
+// one thread running flat out (the RSX thread, the main PPU thread) or by threads that wait for a
+// core. Per thread, over the interval: share of one core spent running, share spent runnable but
+// not scheduled (run-queue delay, from schedstat), and the core it last ran on. Names are the
+// thread names the emulator sets (PPU[..], SPU[..], rsx::thread, Shader/Compile workers).
+namespace
+{
+	struct ps3k_thread_sample
+	{
+		u64 ticks = 0;     // utime + stime, clock ticks
+		u64 wait_ns = 0;   // run-queue delay
+	};
+
+	std::map<u32, ps3k_thread_sample> s_thread_prev;
+	u64 s_thread_prev_time = 0;
+
+	std::string ps3k_thread_report(u64 now_us)
+	{
+		DIR* d = ::opendir("/proc/self/task");
+
+		if (!d)
+		{
+			return {};
+		}
+
+		struct row { std::string name; double busy; double wait; int cpu; };
+		std::vector<row> rows;
+		std::map<u32, ps3k_thread_sample> cur;
+
+		const double wall_s = s_thread_prev_time ? static_cast<double>(now_us - s_thread_prev_time) / 1e6 : 0.0;
+		const double hz = static_cast<double>(::sysconf(_SC_CLK_TCK));
+
+		while (const dirent* e = ::readdir(d))
+		{
+			if (e->d_name[0] == '.')
+			{
+				continue;
+			}
+
+			const u32 tid = static_cast<u32>(std::strtoul(e->d_name, nullptr, 10));
+			const std::string base = fmt::format("/proc/self/task/%u/", tid);
+
+			std::string stat = ps3k_read_comm(base + "stat");
+			const usz close = stat.rfind(')');
+
+			if (close == std::string::npos)
+			{
+				continue;
+			}
+
+			// Fields after the comm: state is 3rd; utime 14th, stime 15th, processor 39th.
+			std::vector<std::string_view> f;
+			{
+				std::string_view rest = std::string_view(stat).substr(close + 2);
+
+				while (!rest.empty())
+				{
+					const usz sp = rest.find(' ');
+					f.push_back(rest.substr(0, sp));
+
+					if (sp == std::string_view::npos) break;
+					rest.remove_prefix(sp + 1);
+				}
+			}
+
+			// f[0] is field 3 (state), so field N is f[N - 3].
+			if (f.size() < 37)
+			{
+				continue;
+			}
+
+			ps3k_thread_sample now_s;
+			now_s.ticks = std::strtoull(std::string(f[11]).c_str(), nullptr, 10) + std::strtoull(std::string(f[12]).c_str(), nullptr, 10);
+			const int cpu = static_cast<int>(std::strtol(std::string(f[36]).c_str(), nullptr, 10));
+
+			// schedstat: run_ns wait_ns slices
+			{
+				const std::string ss = ps3k_read_comm(base + "schedstat");
+				unsigned long long run = 0, wait = 0;
+				if (std::sscanf(ss.c_str(), "%llu %llu", &run, &wait) == 2)
+				{
+					now_s.wait_ns = wait;
+				}
+			}
+
+			cur[tid] = now_s;
+
+			const auto prev = s_thread_prev.find(tid);
+
+			if (wall_s <= 0.0 || prev == s_thread_prev.end())
+			{
+				continue;
+			}
+
+			const double busy = static_cast<double>(now_s.ticks - prev->second.ticks) / hz / wall_s * 100.0;
+			const double wait = static_cast<double>(now_s.wait_ns - prev->second.wait_ns) / 1e9 / wall_s * 100.0;
+
+			if (busy < 3.0 && wait < 3.0)
+			{
+				continue;
+			}
+
+			std::string name = ps3k_read_comm(base + "comm");
+			rows.push_back({std::move(name), busy, wait, cpu});
+		}
+
+		::closedir(d);
+
+		s_thread_prev = std::move(cur);
+		s_thread_prev_time = now_us;
+
+		if (rows.empty())
+		{
+			return {};
+		}
+
+		std::sort(rows.begin(), rows.end(), [](const row& a, const row& b) { return a.busy > b.busy; });
+
+		std::string out;
+		const usz n = std::min<usz>(rows.size(), 10);
+
+		for (usz i = 0; i < n; i++)
+		{
+			fmt::append(out, "%s%s busy %.0f%% wait %.0f%% cpu%d", i ? "; " : "", rows[i].name, rows[i].busy, rows[i].wait, rows[i].cpu);
+		}
+
+		return out;
+	}
+}
+#endif
+
 #ifdef __ANDROID__
 #include <sys/resource.h>
 #include <cerrno>
@@ -363,6 +500,7 @@ void perf_monitor::operator()()
 	u32 logged_pause = 0;
 	u64 last_pause_time = umax;
 	u64 max_memory_usage = 0;
+	u64 last_frames_report = 0;
 #ifdef __ANDROID__
 	u64 last_map_census = 0;
 #endif
@@ -470,6 +608,35 @@ void perf_monitor::operator()()
 			}
 
 			perf_log.notice("%s", msg);
+
+			if (!is_paused)
+			{
+				// Frames and threads are reported over windows of at least 5 s, whatever the
+				// memory-growth logging does to the interval.
+				if (const u64 now = get_system_time(); now - last_frames_report >= 5'000'000)
+				{
+					if (last_frames_report)
+					{
+						if (const std::string frames = frame_stats::summarize(frame_stats::take(), static_cast<double>(now - last_frames_report) / 1e6); !frames.empty())
+						{
+							perf_log.notice("%s", frames);
+						}
+					}
+					else
+					{
+						frame_stats::take();
+					}
+
+					last_frames_report = now;
+				}
+
+#ifdef ANDROID
+				if (const std::string threads = ps3k_thread_report(get_system_time()); !threads.empty())
+				{
+					perf_log.notice("Threads: %s", threads);
+				}
+#endif
+			}
 
 			if (thread_ctrl::state() == thread_state::aborting)
 			{

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Emu/frame_stats.hpp"
 #include "RSXThread.h"
 #include "Emu/android_app_state.h"
 
@@ -2320,6 +2321,7 @@ namespace rsx
 
 	void thread::on_frame_end(context* ctx, u32 buffer, bool forced)
 	{
+		frame_stats::on_frame();
 		prof::set_enabled(g_cfg.video.rsx_profiler.get());
 		prof::tick_frame();
 
