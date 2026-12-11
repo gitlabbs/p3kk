@@ -365,7 +365,7 @@ private fun NavRail() {
         NeonLogo(Modifier.width(60.dp).padding(bottom = 14.dp).clickable { UiNavigator.navigate(AppRoute.Extensions) })
         RailItem(com.ps3k.ui.common.Ico.Library, str("games.section.library"), true) {}
         com.ps3k.extensions.ExtensionManager.screens().forEach { e ->
-            RailItem(com.ps3k.ui.common.Ico.Download, e.manifest.title, false) { UiNavigator.navigate(AppRoute.ExtensionScreen(e.manifest.id)) }
+            RailItem(com.ps3k.ui.common.Ico.Puzzle, e.manifest.title, false) { UiNavigator.navigate(AppRoute.ExtensionScreen(e.manifest.id)) }
         }
         RailItem(com.ps3k.ui.common.Ico.Trophy, str("trophies.title"), false) { UiNavigator.navigate(AppRoute.Trophies()) }
         RailItem(com.ps3k.ui.common.Ico.Settings, str("group.settings"), false) { UiNavigator.navigate(AppRoute.Settings()) }

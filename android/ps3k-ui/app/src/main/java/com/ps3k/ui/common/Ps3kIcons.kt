@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 enum class Ico {
     Library, Settings, Search, Menu, Back, Reset, Play, Close, Check, Download, Up, Folder,
     Gamepad, Graphics, Audio, System, Spark, Info, Save, Disc, Trash, Bolt, Eye, Package, Log, Store, Trophy,
+    Heart, HeartFill, Star, Puzzle,
 }
 
 @Composable
@@ -130,6 +131,23 @@ private fun DrawScope.drawIcon(icon: Ico, u: Float, c: Color, st: Stroke) {
             drawArc(c, -90f, 180f, false, Offset(15.5f * u, 5f * u), Size(5f * u, 5f * u), style = st)
             ln(u, c, st, 12f, 13.5f, 12f, 18f); ln(u, c, st, 8f, 20f, 16f, 20f)
         }
+        Ico.Heart, Ico.HeartFill -> {
+            val path = Path().apply {
+                moveTo(12f * u, 20f * u)
+                cubicTo(5f * u, 14.5f * u, 3f * u, 10.5f * u, 5.5f * u, 7f * u)
+                cubicTo(7.5f * u, 4.5f * u, 11f * u, 5f * u, 12f * u, 8f * u)
+                cubicTo(13f * u, 5f * u, 16.5f * u, 4.5f * u, 18.5f * u, 7f * u)
+                cubicTo(21f * u, 10.5f * u, 19f * u, 14.5f * u, 12f * u, 20f * u)
+                close()
+            }
+            if (icon == Ico.HeartFill) drawPath(path, c)
+            drawPath(path, c, style = st)
+        }
+        Ico.Star -> poly(u, c, st, 12f, 3.5f, 14.6f, 9.2f, 20.8f, 9.8f, 16.1f, 13.9f, 17.6f, 20f, 12f, 16.8f, 6.4f, 20f, 7.9f, 13.9f, 3.2f, 9.8f, 9.4f, 9.2f, close = true)
+        Ico.Puzzle -> {
+            box(u, c, st, 4f, 8f, 13f, 12f, 2.2f)
+            circ(u, c, st, 10.5f, 5.8f, 2.2f); circ(u, c, st, 19f, 14f, 2.2f)
+        }
         Ico.Store -> {
             poly(u, c, st, 5f, 8f, 19f, 8f, 18f, 20f, 6f, 20f, close = true)
             drawArc(c, 180f, 180f, false, Offset(8.5f * u, 3.5f * u), Size(7f * u, 9f * u), style = st)
@@ -172,6 +190,10 @@ fun glyphIcon(glyph: String): Ico? = when (glyph.trim().removeSuffix("️")) {
     "▦", "▩" -> Ico.Graphics
     "ℹ" -> Ico.Info
     "📄" -> Ico.Log
+    "♥" -> Ico.HeartFill
+    "♡" -> Ico.Heart
+    "★" -> Ico.Star
+    "🧩" -> Ico.Puzzle
     "⧉" -> Ico.Library
     else -> null
 }

@@ -224,10 +224,7 @@ private fun BrowserRow(
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            if (isDir) "📁" else "📄",
-            style = MaterialTheme.typography.bodyLarge,
-        )
+        com.ps3k.ui.common.GlyphIcon(if (isDir) "📁" else "📄", tint = MaterialTheme.colorScheme.onSurface, size = 22.dp)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
             Text(

@@ -472,11 +472,10 @@ private fun MenuRailTab(tab: EmulationMenuTab, active: Boolean, onSelect: (Emula
         ),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = tabGlyph(tab),
-                fontSize = 23.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            com.ps3k.ui.common.GlyphIcon(
+                tabGlyph(tab),
+                tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                size = 24.dp,
             )
         }
     }
@@ -629,7 +628,7 @@ private fun MenuHeader(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
         ) {
             Box(Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
-                Text("👁", fontSize = 19.sp)
+                com.ps3k.ui.common.GlyphIcon("👁", tint = MaterialTheme.colorScheme.onSurface, size = 20.dp)
             }
         }
     }
