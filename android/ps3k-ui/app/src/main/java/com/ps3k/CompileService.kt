@@ -27,7 +27,7 @@ object BackgroundCompile {
     /** Включена ли для приложения оптимизация батареи (тогда Samsung может усыпить фоновую подготовку). */
     fun batteryRestricted(context: Context): Boolean = runCatching {
         val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-        !pm.isIgnoringBatteryOptimizations(context.packageName)
+        pm.isIgnoringBatteryOptimizations(context.packageName).not()
     }.getOrDefault(false)
 
     /** Открывает системный список приложений без ограничений батареи (разрешение в манифесте не нужно). */
