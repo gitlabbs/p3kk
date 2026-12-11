@@ -13,6 +13,9 @@ on:
       - 'docs/**'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
   group: ps3k-${{ github.ref }}
   cancel-in-progress: true
@@ -218,3 +221,13 @@ jobs:
           # Бесплатный лимит Actions storage на приватный репозиторий — 0,5 ГБ; APK ~66 МБ,
           # поэтому хранится сутки (скачать успеваешь), а не 90 дней по умолчанию.
           retention-days: 1
+
+      - name: Release latest (APK по постоянной ссылке)
+        if: github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls android/ps3k-ui/app/build/outputs/apk/github/debug/*.apk | head -1)
+          cp "$APK" ps3k-debug.apk
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest ps3k-debug.apk --prerelease --title "PS3K 0.1.${{ github.run_number }}-dev (debug)" --notes "Сборка из $(git rev-parse --short HEAD), $(date -u +%F)"
