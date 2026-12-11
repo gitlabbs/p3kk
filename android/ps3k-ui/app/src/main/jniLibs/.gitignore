@@ -1,0 +1,2 @@
+# The repo root .gitignore has a blanket `*.so` rule (upstream RPCS3's, meant for build output).
+# Everything under jniLibs/ is build output (libps3k-core.so, librashader.so), staged at build time.

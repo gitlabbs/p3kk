@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PS3K icon: black background layer, neon "PS / 3K" block as the foreground (the glow is part of
+     the foreground bitmap), and a flat one-colour monochrome layer for themed icons (Android 13+).
+     Everything sits inside the 66 dp circle every launcher shows. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/black" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

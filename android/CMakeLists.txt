@@ -1,0 +1,219 @@
+# PS3K: the Android shared library, built on UPSTREAM RPCS3.
+#
+# NOTE ON LAYOUT (this is the important part):
+# Other Android ports make android/ the top-level CMake project and do
+# `add_subdirectory(..)` to pull the emulator in. That does not work against
+# upstream, because upstream assumes CMAKE_SOURCE_DIR == repo root in at least
+# four places -- buildfiles/cmake/FindWolfSSL.cmake, buildfiles/cmake/FindZLIB.cmake,
+# 3rdparty/protobuf/CMakeLists.txt and 3rdparty/llvm/CMakeLists.txt all build
+# paths as ${CMAKE_SOURCE_DIR}/3rdparty/... . Configuring from android/ makes
+# every one of those resolve to android/3rdparty/... and fail.
+#
+# So here the repo ROOT stays the top-level project and this is an ordinary
+# subdirectory, added from the root CMakeLists behind `if(ANDROID)`. Build
+# option overrides are passed on the cmake command line (-D...) rather than
+# set() here, since they must be visible before add_subdirectory(3rdparty).
+#
+# Upstream's core target is `rpcs3_emu`. Upstream's rpcs3/CMakeLists.txt already
+# guards Qt / rpcs3qt / rpcs3_lib / the rpcs3 executable behind `if (NOT ANDROID)`
+# while calling `add_subdirectory(Emu)` unconditionally, so a core-only Android
+# configuration is something upstream half-supports already.
+
+# rpcs3/Input/ is not a library upstream -- its sources are compiled straight
+# into the `rpcs3` executable, which lives inside `if (NOT ANDROID)`. So on
+# Android nothing builds them, yet rpcs3_emu references pad_thread and
+# ps_move_tracker (cellPad's LDD pad API, cellGem's tracker), and the link fails
+# with undefined symbols. Build the platform-safe subset here.
+#
+# Deliberately EXCLUDED, and why:
+#   evdev_/xinput_/mm_/sdl_*      - Linux/Windows/SDL backends, all disabled
+#   basic_keyboard_/basic_mouse_/
+#   keyboard_pad_/raw_mouse_/
+#   gui_pad_thread/mouse_gyro_    - Qt-dependent (rpcs3qt is not built here)
+#   camera_video_sink             - Qt multimedia
+set(PS3K_INPUT_SOURCES
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/pad_thread.cpp
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/product_info.cpp
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/hid_pad_handler.cpp
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/ds3_pad_handler.cpp
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/ds4_pad_handler.cpp
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/dualsense_pad_handler.cpp
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/skateboard_pad_handler.cpp
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/ps_move_handler.cpp
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/ps_move_config.cpp
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/ps_move_calibration.cpp
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/ps_move_tracker.cpp
+    # pad_thread references mouse_gyro_handler directly, so it is not optional
+    # despite the "mouse" name.
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/mouse_gyro_handler.cpp
+    # Ours: on-screen touch controls.
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/virtual_pad_handler.cpp
+    # Ours: cellKb fed from the Android IME / a physical keyboard. The desktop
+    # handler is a QObject and cannot be built here.
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/virtual_keyboard_handler.cpp
+)
+
+add_library(ps3k-core SHARED
+    src/ps3k-core.cpp
+    # Reaches a user-picked folder through SAF on builds with no filesystem
+    # permission, as an fs::device_base. See src/saf_device.h.
+    src/saf_device.cpp
+    # Carried from an earlier Android fork; no upstream equivalent.
+    ${CMAKE_SOURCE_DIR}/rpcs3/dev/iso.cpp
+    ${PS3K_INPUT_SOURCES}
+    # rpcs3::get_version() and friends. Like Input/, this is compiled into the
+    # `rpcs3` executable upstream, not into rpcs3_emu, so Android never gets it.
+    ${CMAKE_SOURCE_DIR}/rpcs3/rpcs3_version.cpp
+)
+
+# Ship as libps3k-core.so, which is the name the app calls
+# System.loadLibrary("ps3k-core") for. Setting OUTPUT_NAME (rather than
+# renaming the file after the fact) also fixes the SONAME, so the file name and
+# the name the dynamic linker registers it under agree -- a mismatch there works
+# by luck for a plain dlopen and stops working the moment anything resolves it
+# by soname.
+set_target_properties(ps3k-core PROPERTIES OUTPUT_NAME ps3k-core)
+
+target_compile_features(ps3k-core PRIVATE cxx_std_23)
+
+# The librashader upscaler lives in rpcs3/Emu/RSX/VK/, i.e. it compiles into
+# rpcs3_emu -- not into this target -- so the header search path has to be added
+# there. This directory is processed after add_subdirectory(rpcs3), so the target
+# already exists. librashader_ld.h is a header-only permissive loader that
+# dlopen()s librashader.so at runtime; nothing MPL-licensed is linked in. See the
+# licensing note at the top of upscalers/librashader_pass.h.
+target_include_directories(rpcs3_emu PRIVATE
+    ${CMAKE_SOURCE_DIR}/3rdparty/librashader/include
+)
+
+# The SPU object cache key's code identity (spu_codegen_identity.py, which says what it covers).
+# Worked out on every build before anything in rpcs3_emu compiles, so no core can be built with an
+# identity its own sources did not produce, whatever builds it. Each build directory has its own,
+# since each variant compiles with its own flags; only SPUCommonRecompiler.cpp includes it, and
+# the header is rewritten only when the identity changes.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(PS3K_SPU_IDENTITY_DIR "${CMAKE_CURRENT_BINARY_DIR}/spu_codegen_identity")
+add_custom_target(ps3k_spu_codegen_identity
+    COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/spu_codegen_identity.py"
+        "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}" "${PS3K_SPU_IDENTITY_DIR}/spu_codegen_identity_android.h"
+    BYPRODUCTS "${PS3K_SPU_IDENTITY_DIR}/spu_codegen_identity_android.h"
+    VERBATIM)
+# The units it preprocesses include headers that LLVM's tablegen writes (IR/Attributes.inc, the
+# intrinsics headers, CodeGen/GenVT.inc, Analysis/TargetLibraryInfo.inc). Nothing else orders this
+# target after them, so in a fresh build directory (CI) it ran before they existed and the build
+# stopped. It waits for every header target LLVM declares public. LLVM (3rdparty) is processed
+# before this directory, so the targets already exist here when LLVM is built in-tree.
+foreach(_llvm_headers intrinsics_gen vt_gen analysis_gen target_parser_gen omp_gen acc_gen)
+    if(TARGET ${_llvm_headers})
+        add_dependencies(ps3k_spu_codegen_identity ${_llvm_headers})
+    endif()
+endforeach()
+add_dependencies(rpcs3_emu ps3k_spu_codegen_identity)
+# A per-source include directory, so no other translation unit's command line changes.
+set_property(SOURCE "${CMAKE_SOURCE_DIR}/rpcs3/Emu/Cell/SPUCommonRecompiler.cpp"
+    TARGET_DIRECTORY rpcs3_emu APPEND PROPERTY INCLUDE_DIRECTORIES "${PS3K_SPU_IDENTITY_DIR}")
+target_include_directories(ps3k-core PRIVATE
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/rpcs3
+    ${CMAKE_SOURCE_DIR}/3rdparty/librashader/include
+    # ps3k-core.cpp pulls in Input/hid_pad_handler.h (DS3/DS4/DualSense
+    # over USB) and hidapi_libusb.h/libusb.h directly. rpcs3_emu links these
+    # PRIVATE, so their include dirs do not propagate to us.
+    ${CMAKE_SOURCE_DIR}/3rdparty/hidapi/hidapi/hidapi
+    ${CMAKE_SOURCE_DIR}/3rdparty/hidapi/hidapi/libusb
+    ${CMAKE_SOURCE_DIR}/3rdparty/libusb/libusb/libusb
+    # Utilities/bin_patch.h (patch_engine) includes util/yaml.hpp, which includes
+    # yaml-cpp. rpcs3_emu links yaml-cpp PRIVATE, so it does not propagate here.
+    ${CMAKE_SOURCE_DIR}/3rdparty/yaml-cpp/yaml-cpp/include
+)
+
+target_link_libraries(ps3k-core
+    rpcs3_emu
+    # ps_move_tracker/ps_move_calibration use the Fusion AHRS solver. rpcs3_lib
+    # links this upstream; we build those Input sources ourselves, so we need it.
+    3rdparty::fusion
+    # The HID pad handlers (DS3/DS4/DualSense/skateboard/PS Move) are ours to
+    # build here, so hidapi + libusb are ours to link too.
+    3rdparty::hidapi
+    3rdparty::libusb
+    android
+    log
+    # xmb-player.cpp's sound.
+    aaudio
+)
+
+# ---------------------------------------------------------------------------
+# ThinLTO (USE_LTO; off by default, configure.sh passes -DUSE_LTO=OFF)
+# ---------------------------------------------------------------------------
+#
+# rpcs3/Emu/CMakeLists.txt already compiles rpcs3_emu for LTO when USE_LTO is on.
+# The core is the link that runs the LTO backend, so it takes the property too:
+# its own sources join in, and its link line gets -flto=thin, which is what makes
+# the driver hand -O3 to the backend instead of leaving lld at -O2. Taken from
+# ARMSX3 1.7.6. To try it: configure with -DUSE_LTO=ON and compare build time
+# and frame time; expect a much longer link.
+if(USE_LTO)
+    set_target_properties(ps3k-core PROPERTIES INTERPROCEDURAL_OPTIMIZATION ON)
+endif()
+
+# ---------------------------------------------------------------------------
+# Profile-guided optimisation
+# ---------------------------------------------------------------------------
+#
+# Scoped to rpcs3_emu and ps3k-core deliberately, NOT to the whole build.
+# 3rdparty is mostly LLVM, which is only hot while compiling guest code; adding
+# instrumentation to it would multiply an already 1.2GB unstripped artifact for
+# a payoff in compile speed rather than in frame time. What we measured as hot
+# lives in these two: a simpleperf profile of the RSX thread during gameplay put
+# 24.9% in vk::query_pool_manager::get_query_result, 9.4% in
+# FIFO_control::fetch_u32_refill and the rest across the VK backend and the FIFO
+# dispatch, all of which are rpcs3_emu.
+#
+#   -DPS3K_PGO=generate                       instrumented build, writes .profraw
+#   -DPS3K_PGO=use -DPS3K_PGO_PROFILE=<abs> optimised build against a profile
+#
+# Configure these into a SEPARATE build directory (BUILD_DIR=... android/configure.sh)
+# so the instrumented objects never mix with the normal ones.
+set(PS3K_PGO "off" CACHE STRING "Profile-guided optimisation: off, generate, or use")
+set(PS3K_PGO_PROFILE "" CACHE FILEPATH "Merged .profdata, required when PS3K_PGO=use")
+
+if(PS3K_PGO STREQUAL "generate")
+    # -fprofile-generate on BOTH compile and link: the link is what pulls in the
+    # profile runtime that writes the file.
+    foreach(pgo_target rpcs3_emu ps3k-core)
+        target_compile_options(${pgo_target} PRIVATE -fprofile-generate)
+        target_link_options(${pgo_target} PRIVATE -fprofile-generate)
+    endforeach()
+
+    # Tells src/ps3k-core.cpp to name the profile somewhere the app can
+    # actually write, and to flush it when the app goes to the background.
+    # Without that the runtime writes to the process CWD, which on Android is /
+    # and is not writable, so a whole play session produces nothing.
+    target_compile_definitions(ps3k-core PRIVATE PS3K_PGO_GENERATE=1)
+
+    message(STATUS "PS3K: PGO instrumentation ON for rpcs3_emu and ps3k-core")
+elseif(PS3K_PGO STREQUAL "use")
+    if(NOT PS3K_PGO_PROFILE)
+        message(FATAL_ERROR "PS3K_PGO=use requires -DPS3K_PGO_PROFILE=<absolute .profdata>")
+    endif()
+    if(NOT EXISTS "${PS3K_PGO_PROFILE}")
+        message(FATAL_ERROR "PS3K_PGO_PROFILE does not exist: ${PS3K_PGO_PROFILE}")
+    endif()
+
+    foreach(pgo_target rpcs3_emu ps3k-core)
+        # Drift is tolerated rather than fatal: the profile ages the moment the
+        # code changes, and a warning per stale function would otherwise turn
+        # into thousands of errors under -Werror. Stale enough to matter shows up
+        # as a regression, which is why the profile gets regenerated rather than
+        # carried forward. A stale profile has actively pessimised this codebase's
+        # sibling project before, so treat age as a real risk, not a formality.
+        target_compile_options(${pgo_target} PRIVATE
+            -fprofile-use=${PS3K_PGO_PROFILE}
+            -Wno-error=profile-instr-out-of-date
+            -Wno-error=profile-instr-unprofiled
+            -Wno-profile-instr-out-of-date
+            -Wno-profile-instr-unprofiled)
+    endforeach()
+
+    message(STATUS "PS3K: PGO optimising against ${PS3K_PGO_PROFILE}")
+endif()

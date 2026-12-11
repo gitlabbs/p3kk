@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Play turns permissions and the landscape lock into hardware it then requires, and since
+         November 2026 it holds a release at review for it: CHANGE_WIFI_MULTICAST_STATE implies
+         Wi-Fi, a library's BLUETOOTH permission implies Bluetooth, and the landscape-locked game
+         screen implies a landscape screen. Remote play discovery, Bluetooth pads and rotation are
+         all things the app works without, so none of them is required. -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.screen.landscape" android:required="false" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Rumble for a PlayStation pad is written to it directly over USB, because a handheld
+         that bridges the controller through its own HID node reports motors it never drives.
+         required="false" so devices with no USB host support still install. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <!-- Cover artwork can be loaded from the configured remote artwork source. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Background downloads: progress notification, background service, and the "no battery
+         restrictions" request that keeps long downloads alive with the screen off. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Keeps the CPU awake while a download or install runs in the background. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28"
+        tools:ignore="ScopedStorage" />
+
+    <!-- All-files access, so PS3K can browse storage IN-APP (firmware, games)
+         instead of handing the user off to the system document picker.
+
+         This was missing: the onboarding code already requested it and read
+         Environment.isExternalStorageManager(), but without the declaration that
+         call can only ever return false and the Settings screen refuses to offer
+         the toggle — so the in-app browser had nothing to browse with.
+
+         Sideload/GitHub builds only. The Play flavour must NOT ship this (the
+         policy needs a declared exemption); that is what the STORAGE_ALL_FILES
+         buildConfig flag gates in code. -->
+    <!-- REQUEST_INSTALL_PACKAGES, MANAGE_EXTERNAL_STORAGE and the updater's FileProvider are
+         declared by the GITHUB flavor only, in src/github/AndroidManifest.xml. Play rejects the
+         permission present in the bundle, not the code path behind a runtime flag, so none of
+         them may sit here where both flavors inherit them. -->
+
+    <!-- Optional motion controls (Pad settings). Not required, so the Play install
+         isn't gated for devices without a gyroscope. -->
+    <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
+
+    <!--
+        The microphone, for games that are sung or spoken into (Audio settings, Microphone;
+        MicDevices). Both flavors: on Play it shows "Microphone" on the listing, and the data safety
+        form says audio is used on the device only, never collected or shared.
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- RECORD_AUDIO implies a microphone, and Play hides an app from every device without the
+         hardware its permissions imply unless it is declared optional: 1.4's first upload lost four
+         devices that 1.3.2 reached. Games just hear nothing on a device with no microphone. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+
+    <application
+        android:name=".Ps3kApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:largeHeap="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true"
+        android:isGame="true"
+        android:appCategory="game"
+        android:theme="@style/Theme.PS3K"
+        android:allowNativeHeapPointerTagging="false"
+        tools:targetApi="31"
+        >
+        <!-- Declare game mode support (Android 12+) — routes app through GameManager
+             performance profile so the OS scheduler and CPU/GPU governors prefer
+             big cores and peak clocks instead of throttling as a normal app. -->
+        <meta-data android:name="android.app.game_mode" android:value="performance" />
+
+        <!-- Profileable from the adb shell. Lets simpleperf record from the
+             release build without flipping debuggable on (which would also
+             change the JIT path and skew the numbers). -->
+        <profileable android:shell="true" tools:targetApi="29" />
+
+        <meta-data android:name="android.max_aspect" android:value="2.4" />
+
+        <service
+            android:name=".CompileService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <activity
+            android:name=".BootSplashActivity"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|uiMode|screenSize|smallestScreenSize"
+            android:hardwareAccelerated="true"
+            android:exported="true"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.PS3K.Boot">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.GAME" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".Main"
+            android:screenOrientation="sensorLandscape"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density"
+            android:hardwareAccelerated="true"
+            android:exported="true"
+            android:resizeableActivity="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+            </intent-filter>
+        </activity>
+
+
+        <activity-alias
+            android:name=".MainActivity"
+            android:exported="true"
+            android:targetActivity=".Main">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+            </intent-filter>
+        </activity-alias>
+
+        <!--
+            Issue #188: another app (a game library manager) asks PS3K to install a package or a
+            licence, and gets the result back. See com.ps3k.packages.ExternalInstall.
+
+            Started for a result, so it runs in the caller's task; it sends the user to Main to
+            confirm and waits there. taskAffinity="" keeps it out of PS3K's own task when it is
+            started as a new task (adb, a launcher): there it would sit on top of Main, and starting
+            Main from it would make a second Main. configChanges, so a rotation cannot recreate it
+            mid-request and lose the caller.
+
+            The action is the same in both builds on purpose; the package tells them apart. Three
+            filters because a filter with a MIME type only matches intents that have one: no data,
+            data without a type, and anything with a type (content:// data always has one, from
+            its provider).
+        -->
+        <activity
+            android:name="com.ps3k.packages.ExternalInstallActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|navigation">
+            <intent-filter>
+                <action android:name="com.ps3k.bridge.action.INSTALL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.ps3k.bridge.action.INSTALL" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.ps3k.bridge.action.INSTALL" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <!--
+            Issue #188: which titles and licences are installed, for other apps to read. Answers
+            only once the user turns on Settings > App > Share installed games with other apps,
+            which is the gate a permission could not be: any app can declare a normal permission.
+        -->
+        <provider
+            android:name="com.ps3k.packages.InstalledTitlesProvider"
+            android:authorities="${applicationId}.installed"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
+</application>
+
+
+
+</manifest>

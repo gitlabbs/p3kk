@@ -1,0 +1,352 @@
+package com.ps3k.ui.home
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * Controller-navigable on-screen keyboard for library search.
+ *
+ * The system IME can't be driven by a D-pad — Compose consumes D-pad key events for
+ * focus traversal before the keyboard ever sees them — so on a handheld the only
+ * reliable controller text entry is our own key grid. Touch still uses the normal
+ * system keyboard when you tap the search field; this is the CONTROLLER path, opened by
+ * A on the Search zone and driven from dispatchKeyEvent while [visible]. The keys are
+ * also tappable (52dp tall, weight-filled), so touch works here too.
+ */
+object LibraryKeyboard {
+    val visible = mutableStateOf(false)
+    val row = mutableIntStateOf(0)
+    val col = mutableIntStateOf(0)
+
+    /** Caps-lock toggle: letter keys emit + render uppercase while true. Sticky until toggled off. */
+    val shifted = mutableStateOf(false)
+
+    /** Live buffer, seeded from the current query on open; every edit pushes to onChange. */
+    val text = mutableStateOf("")
+    private var onChange: (String) -> Unit = {}
+
+    /** [text] with its caret and the IME's composing span, for XMB mode's field, which the phone's
+     *  own keyboard can type in too. Kept in step with [text] by every edit. */
+    private val field = mutableStateOf(TextFieldValue(""))
+
+    /** XMB mode's field is up. It holds the caret, so it can take typing as well as the keys. */
+    val fieldShown = mutableStateOf(false)
+
+    /** Someone is typing in XMB mode's field (the phone's keyboard, after a touch on the field, or a
+     *  real keyboard): keys that aren't the pad's are the field's. */
+    val typing = mutableStateOf(false)
+    /** Empty-buffer hint; caller-set so the same keyboard serves library + settings search. */
+    private val placeholder = mutableStateOf("Search games…")
+
+    /** Shows dots instead of what is typed: a password (RPCN sign-in). */
+    private val masked = mutableStateOf(false)
+
+    // Special keys carry multi-char labels; letter keys are single chars.
+    const val SPACE = "space"
+    const val BACKSPACE = "⌫"
+    const val CLEAR = "clear"
+    const val DONE = "done"
+    const val SHIFT = "shift"
+    const val PASTE = "paste"
+
+    // It also takes remote play's join address, so it carries the symbols an address and a host
+    // name need: "." and ":" (a port), plus "/" "-" "_". They sit where a physical keyboard puts
+    // them where possible (". /" after "m") and fill the short rows, so the grid keeps its five
+    // rows and still fits a landscape handheld.
+    private val padRows: List<List<String>> = listOf(
+        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
+        listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
+        listOf("a", "s", "d", "f", "g", "h", "j", "k", "l", ":"),
+        listOf(SHIFT, "z", "x", "c", "v", "b", "n", "m", ".", "/"),
+        listOf("-", "_", SPACE, BACKSPACE, CLEAR, DONE),
+    )
+
+    /**
+     * XMB mode's keys, laid out as the console's keyboard: the characters in a block, with the
+     * keys that do something down the right, one a row. A row of symbols too, "@" among them, as
+     * an email address (an RPCN account) has to be typed here.
+     */
+    private val xmbRows: List<List<String>> = listOf(
+        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", BACKSPACE),
+        listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p", SPACE),
+        listOf("a", "s", "d", "f", "g", "h", "j", "k", "l", ":", SHIFT),
+        listOf("z", "x", "c", "v", "b", "n", "m", ".", "/", "-", CLEAR),
+        listOf("@", "_", "!", "?", "#", "&", "'", "+", "=", "~", DONE),
+    )
+
+    private fun xmbKeys(): Boolean = false
+
+    val rows: List<List<String>> get() = if (xmbKeys()) xmbRows else padRows
+
+    /** Use the Android system IME instead of these on-screen keys. Opt-in: the built-in keyboard
+     *  stays the default because it is fully gamepad-navigable, whereas the system IME is not (and
+     *  Android IMEs never deliver key events to the emulated PS2 pad at all). Switching here rather
+     *  than at each call site means the library search and the rename field both follow the
+     *  setting with no changes of their own. */
+    private const val SystemImeKey = "ui.useSystemKeyboard"
+    val useSystemIme = mutableStateOf(false)
+
+    fun setUseSystemIme(on: Boolean) {
+        useSystemIme.value = on
+        com.ps3k.runtime.MainActivityRuntime.prefs.edit().putBoolean(SystemImeKey, on).apply()
+    }
+
+    /** Load the stored preference into [useSystemIme]. Called from open() and from the Settings
+     *  row, which can be composed before the keyboard has ever been opened. */
+    fun refreshUseSystemIme(): Boolean {
+        useSystemIme.value = runCatching {
+            com.ps3k.runtime.MainActivityRuntime.prefs.getBoolean(SystemImeKey, false)
+        }.getOrDefault(false)
+        return useSystemIme.value
+    }
+
+    fun open(initial: String, onChange: (String) -> Unit, placeholder: String = "Search games…", masked: Boolean = false) {
+        text.value = initial
+        field.value = TextFieldValue(initial, TextRange(initial.length))
+        typing.value = false
+        this.onChange = onChange
+        this.placeholder.value = placeholder
+        this.masked.value = masked
+        // Re-read on every open so the preference needs no wiring into app startup, and so a
+        // change made in Settings takes effect the next time the keyboard is summoned.
+        refreshUseSystemIme()
+        row.intValue = 0
+        col.intValue = 0
+        shifted.value = false
+        visible.value = true
+    }
+
+    fun close() { visible.value = false }
+
+    fun move(dx: Int, dy: Int) {
+        val br = row.intValue; val bc = col.intValue
+        if (dy != 0) {
+            row.intValue = (row.intValue + dy).coerceIn(0, rows.size - 1)
+        }
+        // Clamp the column into the (possibly shorter) target row after any move.
+        col.intValue = (col.intValue + dx).coerceIn(0, rows[row.intValue].size - 1)
+        if (row.intValue != br || col.intValue != bc)
+            com.ps3k.MenuSfx.play(com.ps3k.MenuSfx.Event.NAV)
+    }
+
+    /** Press the currently-highlighted key. */
+    fun press() {
+        val key = rows.getOrNull(row.intValue)?.getOrNull(col.intValue) ?: return
+        pressKey(key)
+    }
+
+    fun pressKey(key: String) {
+        // A tick per key (touch or controller); Done gets the confirm blip.
+        com.ps3k.MenuSfx.play(if (key == DONE) com.ps3k.MenuSfx.Event.SELECT else com.ps3k.MenuSfx.Event.NAV)
+        if (key == SHIFT) { shifted.value = !shifted.value; return }
+        val next = when (key) {
+            SPACE -> text.value + " "
+            BACKSPACE -> text.value.dropLast(1)
+            CLEAR -> ""
+            PASTE -> text.value + clipboardText()
+            DONE -> { close(); return }
+            else -> text.value + (if (shifted.value) key.uppercase() else key)
+        }
+        text.value = next
+        field.value = TextFieldValue(next, TextRange(next.length))
+        onChange(next)
+    }
+
+    /** The clipboard's text as one line: a code or an address copied from a message. */
+    private fun clipboardText(): String = runCatching {
+        val context = com.ps3k.Ps3kApplication.appContext
+        context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+    }.getOrNull().orEmpty().replace(Regex("\\s*[\\r\\n]+\\s*"), " ").trim()
+
+    /** Convenience hardware shortcut (e.g. X = backspace) from dispatchKeyEvent. */
+    fun backspace() = pressKey(BACKSPACE)
+
+    private fun weightOf(key: String): Float = when (key) {
+        SPACE -> 3f
+        DONE -> 2f
+        BACKSPACE, CLEAR, SHIFT -> 1.6f
+        else -> 1f
+    }
+
+    private fun glyphOf(key: String): String = when (key) {
+        SPACE -> "Space"
+        BACKSPACE -> "⌫"
+        CLEAR -> "Clear"
+        DONE -> "Done"
+        SHIFT -> "⇧"
+        else -> if (shifted.value) key.uppercase() else key
+    }
+
+    @Composable
+    fun Overlay(scope: BoxScope) {
+        if (!visible.value) return
+        with(scope) {
+        // Dim the library behind, and swallow stray taps so they don't hit covers.
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.5f)).clickable(enabled = false) {})
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(10.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 18.dp,
+        ) {
+            Column(
+                Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (useSystemIme.value) {
+                    SystemImeField()
+                    return@Column
+                }
+                Text(
+                    text = if (masked.value && text.value.isNotEmpty()) "\u2022".repeat(text.value.length)
+                    else text.value.ifEmpty { placeholder.value },
+                    color = if (text.value.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface,
+                    fontSize = 18.sp,
+                    maxLines = 1,
+                    // Keep the END visible: that is where typing happens.
+                    overflow = TextOverflow.StartEllipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+                rows.forEachIndexed { r, keys ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        keys.forEachIndexed { c, key ->
+                            KeyCap(
+                                label = glyphOf(key),
+                                selected = (row.intValue == r && col.intValue == c) ||
+                                    (key == SHIFT && shifted.value),
+                                weight = weightOf(key),
+                                onClick = {
+                                    row.intValue = r
+                                    col.intValue = c
+                                    pressKey(key)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+
+
+    /**
+     * The system-IME alternative to the key grid. Rendered INLINE in the library's Box, never in a
+     * Dialog: a modal Dialog takes its own focused window and swallows gamepad keys, so it would
+     * strand anyone who toggles this on and then reaches for a controller.
+     */
+    @Composable
+    private fun SystemImeField() {
+        val focus = remember { FocusRequester() }
+        val ime = LocalSoftwareKeyboardController.current
+        OutlinedTextField(
+            value = text.value,
+            onValueChange = {
+                // Strip newlines so a multiline IME can't inject them into a search query.
+                val next = it.replace("\n", "")
+                text.value = next
+                onChange(next)
+            },
+            placeholder = { Text(placeholder.value) },
+            singleLine = true,
+            visualTransformation = if (masked.value) androidx.compose.ui.text.input.PasswordVisualTransformation()
+            else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(
+                imeAction = ImeAction.Search,
+                keyboardType = if (masked.value) androidx.compose.ui.text.input.KeyboardType.Password
+                else androidx.compose.ui.text.input.KeyboardType.Text,
+            ),
+            keyboardActions = KeyboardActions(onSearch = { ime?.hide(); close() }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
+        // Summon the IME with the field, and make sure it goes away with the overlay — otherwise a
+        // dismissed keyboard leaves the system IME covering the library.
+        LaunchedEffect(Unit) {
+            focus.requestFocus()
+            ime?.show()
+        }
+        DisposableEffect(Unit) { onDispose { ime?.hide() } }
+    }
+
+    @Composable
+    private fun RowScope.KeyCap(label: String, selected: Boolean, weight: Float, onClick: () -> Unit) {
+        Box(
+            modifier = Modifier
+                .weight(weight)
+                .height(52.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                )
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = if (label.length > 1) 14.sp else 18.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
