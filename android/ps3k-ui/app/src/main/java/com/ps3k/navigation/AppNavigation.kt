@@ -89,7 +89,7 @@ fun AppNavigation() {
                     onBack = { UiNavigator.navigate(destination.returnTo ?: AppRoute.Home) },
                     onOpenAbout = { UiNavigator.navigate(AppRoute.About) },
                 )
-                AppRoute.Extensions -> com.ps3k.extensions.ExtensionsScreen(onBack = { UiNavigator.navigate(AppRoute.Settings()) })
+                AppRoute.Extensions -> com.ps3k.extensions.ExtensionsScreen(onBack = UiNavigator::home)
                 is AppRoute.ExtensionScreen -> com.ps3k.extensions.ExtensionHostScreen(destination.id, onBack = UiNavigator::home)
                 AppRoute.BiosManager -> BiosManagerScreen(onBack = UiNavigator::home)
                 AppRoute.PackageInstaller ->

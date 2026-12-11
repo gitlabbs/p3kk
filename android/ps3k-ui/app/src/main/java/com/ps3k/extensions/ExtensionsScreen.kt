@@ -33,6 +33,7 @@ import com.ps3k.i18n.str
 /** Settings > Extensions: install a zip, see what is installed, remove. */
 @Composable
 fun ExtensionsScreen(onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onBack)
     val context = androidx.compose.ui.platform.LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
     var picked by remember { mutableStateOf<android.net.Uri?>(null) }
