@@ -98,6 +98,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <service
+            android:name=".extensions.ExtensionService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <activity
             android:name=".BootSplashActivity"
             android:screenOrientation="sensorLandscape"

@@ -6,6 +6,21 @@ package com.ps3k.i18n
  * (pruned 2026-12-08). Keep keys dotted and stable. A key missing here shows as the raw key.
  */
 internal val RU: Map<String, String> = mapOf(
+    "ext.title" to "Расширения",
+    "ext.desc" to "Расширение — это zip-архив с дополнительным кодом и данными. Ставится вручную и работает с правами приложения: устанавливайте только архивы, которым доверяете.",
+    "ext.install" to "Установить расширение (zip)",
+    "ext.none" to "Расширения не установлены.",
+    "ext.loaded" to "Загружено",
+    "ext.restart" to "Обновление применится после перезапуска приложения.",
+    "ext.remove" to "Удалить",
+    "ext.remove.text" to "Файлы расширения будут удалены. Его данные останутся на случай переустановки.",
+    "ext.cancel" to "Отмена",
+    "ext.warn.title" to "Установить расширение?",
+    "ext.warn.text" to "Код из архива будет выполняться внутри PS3K с теми же правами, что у приложения. Продолжайте, только если архив получен из надёжного источника.",
+    "ext.warn.ok" to "Установить",
+    "ext.installed" to "Расширение установлено.",
+    "ext.removed" to "Расширение удалено.",
+    "ext.removed.restart" to "Расширение удалено. Оно перестанет работать после перезапуска.",
     "about.androidVersion" to "Версия Android",
     "about.appVersion" to "Версия приложения",
     "about.architecture" to "Архитектура",

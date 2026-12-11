@@ -21,6 +21,9 @@ sealed interface AppRoute {
     // BiosManagerScreen accepted and ignored.
     data object BiosManager : AppRoute
     data object PackageInstaller : AppRoute
+    // Installed extensions (zip) and the screen of one of them.
+    data object Extensions : AppRoute
+    data class ExtensionScreen(val id: String) : AppRoute
     data object CoreSettings : AppRoute
     // A game when opened from its long-press in the library: the list is that game's slots and
     // loading one boots straight into it. Null from the drawer, where it lists every game's.

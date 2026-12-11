@@ -168,6 +168,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 val dir = com.ps3k.Ps3Sfo.installDir(id) ?: return@withContext false
                 if (related) {
                     com.ps3k.Ps3Sfo.installedDlc(id).forEach { com.ps3k.Ps3Sfo.removeDlc(it) }
+                    com.ps3k.extensions.ExtensionManager.gameDeleted(id)
                 }
                 dir.deleteRecursively()
             }

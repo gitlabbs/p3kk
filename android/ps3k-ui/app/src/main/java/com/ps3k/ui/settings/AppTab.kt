@@ -204,6 +204,7 @@ fun AppTab() {
         VerboseLogsRow()
         AutoConfigRow()
         NavLinkRow("📦", "packages.title", AppRoute.PackageInstaller)
+        NavLinkRow("🧩", "ext.title", AppRoute.Extensions)
         NavLinkRow("💾", "savestate.title.loadManage", AppRoute.SaveManager())
         NavLinkRow("📀", "setup.step.bios.title", AppRoute.BiosManager)
         NavLinkRow("ⓘ", "about.title", AppRoute.About)
