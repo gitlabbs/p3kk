@@ -7640,7 +7640,23 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 
 	usz failed_module_count = 0;
 	{
-		if (!is_being_used_in_emulation || (cpu ? cpu->state.all_of(cpu_flag::exit) : Emu.IsStopped()))
+		// Closing the game must stop this too. On Android the PPU thread's exit flag can lag behind
+		// Emu's stop, so linking went on after the player had left: it loaded modules whose compile
+		// the stop had cut short, and one of them ended the app in the library seconds later
+		// (Oblivion, first boot on a new LLVM).
+		const auto link_cancelled = [&]()
+		{
+			if (!cpu)
+			{
+				return Emu.IsStopped();
+			}
+
+			// Not IsStopped(): that counts loading as stopped too
+			const system_state st = Emu.GetStatus(false);
+			return cpu->state.all_of(cpu_flag::exit) || st == system_state::stopping || st == system_state::stopped;
+		};
+
+		if (!is_being_used_in_emulation || link_cancelled())
 		{
 			return compiled_new;
 		}
@@ -7661,7 +7677,7 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 		{
 			mod_index++;
 
-			if (cpu ? cpu->state.all_of(cpu_flag::exit) : Emu.IsStopped())
+			if (link_cancelled())
 			{
 				break;
 			}
