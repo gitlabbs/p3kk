@@ -700,6 +700,8 @@ object Rpcs3Bridge {
                 "VsyncEnable" -> Rpcs3Settings.setVsync(asBool(value))
                 // PS3K: FXAA after the output upscaler (core setting "Post FXAA").
                 "fxaa" -> Rpcs3Settings.setBool("Video@@Post FXAA", asBool(value))
+                // PS3K: P3FG frame generation (core setting "P3FG"), dynamic.
+                "p3fg" -> Rpcs3Settings.setBool("Video@@P3FG", asBool(value))
                 // the PS2 emulator's "skip duplicate frames" means "do not present a frame identical to
                 // the last one". It is harmless there and on by default, which is why Settings
                 // defaults it to true. RPCS3 has no equivalent, and this used to map onto

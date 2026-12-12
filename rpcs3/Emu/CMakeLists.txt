@@ -687,6 +687,7 @@ if(TARGET 3rdparty_vulkan)
     target_sources(rpcs3_emu PRIVATE
         RSX/VK/upscalers/fsr1/fsr_pass.cpp
         RSX/VK/upscalers/sgsr/sgsr_pass.cpp
+        RSX/VK/p3fg/p3fg.cpp
         RSX/VK/upscalers/aa/aa_pass.cpp
         RSX/VK/vkutils/barriers.cpp
         RSX/VK/vkutils/buffer_object.cpp

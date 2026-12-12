@@ -862,6 +862,8 @@ data class Settings(
     val shadeBoostGamma: Int = 50,
     /** EmuCore/GS/fxaa — FXAA post-process anti-aliasing. */
     val fxaa: Boolean = false,
+    /** P3FG: промежуточный кадр на оптическом потоке (ядро: Video / P3FG). */
+    val p3fg: Boolean = false,
     /** EmuCore/GS/ShaderChainEnabled + /ShaderChainPreset — RetroArch (.slangp) shader
      *  chain run at present via librashader, after ShadeBoost/FXAA. An empty preset means
      *  off regardless of the flag, and it's a no-op if this build has no librashader. */
@@ -1717,6 +1719,7 @@ data class Settings(
             shadeBoostSaturation = intAt("EmuCore/GS/ShadeBoost_Saturation") ?: this.shadeBoostSaturation,
             shadeBoostGamma = intAt("EmuCore/GS/ShadeBoost_Gamma") ?: this.shadeBoostGamma,
             fxaa = boolAt("EmuCore/GS/fxaa") ?: this.fxaa,
+            p3fg = boolAt("EmuCore/GS/p3fg") ?: this.p3fg,
             shaderChainEnabled = boolAt("EmuCore/GS/ShaderChainEnabled") ?: this.shaderChainEnabled,
             shaderChainPreset = strAt("EmuCore/GS/ShaderChainPreset") ?: this.shaderChainPreset,
             shaderChainScale = intAt("EmuCore/GS/ShaderChainScale") ?: this.shaderChainScale,
@@ -1930,6 +1933,7 @@ data class Settings(
         put("EmuCore/GS", "ShadeBoost_Saturation", "int", shadeBoostSaturation.coerceIn(1, 100).toString())
         put("EmuCore/GS", "ShadeBoost_Gamma", "int", shadeBoostGamma.coerceIn(1, 100).toString())
         put("EmuCore/GS", "fxaa", "bool", fxaa.toString())
+        put("EmuCore/GS", "p3fg", "bool", p3fg.toString())
         // Scaling Mode writes Output Scaling Mode unconditionally, the shader chain only
         // when it is on, so CAS has to go first for the chain to keep the last word.
         put("EmuCore/GS", "CASMode", "int", casMode.coerceIn(0, 5).toString())
@@ -2114,6 +2118,7 @@ data class Settings(
             shadeBoostSaturation != other.shadeBoostSaturation ||
             shadeBoostGamma != other.shadeBoostGamma ||
             fxaa != other.fxaa ||
+            p3fg != other.p3fg ||
             casMode != other.casMode ||
             sgsrSharpness != other.sgsrSharpness ||
             casSharpness != other.casSharpness ||
@@ -2423,6 +2428,7 @@ data class Settings(
         put("shadeBoostSaturation", shadeBoostSaturation)
         put("shadeBoostGamma", shadeBoostGamma)
         put("fxaa", fxaa)
+        put("p3fg", p3fg)
         put("shaderChainEnabled", shaderChainEnabled)
         put("shaderChainPreset", shaderChainPreset)
         put("shaderChainScale", shaderChainScale)
@@ -2804,6 +2810,7 @@ data class Settings(
                 shadeBoostSaturation = json.optInt("shadeBoostSaturation", def.shadeBoostSaturation),
                 shadeBoostGamma = json.optInt("shadeBoostGamma", def.shadeBoostGamma),
                 fxaa = json.optBoolean("fxaa", def.fxaa),
+                p3fg = json.optBoolean("p3fg", def.p3fg),
                 shaderChainEnabled = json.optBoolean("shaderChainEnabled", def.shaderChainEnabled),
                 shaderChainPreset = json.optString("shaderChainPreset", def.shaderChainPreset),
                 shaderChainScale = json.optInt("shaderChainScale", def.shaderChainScale),
@@ -3135,6 +3142,7 @@ data class Settings(
             if (current.shadeBoostSaturation != base.shadeBoostSaturation) j.put("shadeBoostSaturation", current.shadeBoostSaturation)
             if (current.shadeBoostGamma     != base.shadeBoostGamma)     j.put("shadeBoostGamma", current.shadeBoostGamma)
             if (current.fxaa                != base.fxaa)                j.put("fxaa", current.fxaa)
+            if (current.p3fg                != base.p3fg)                j.put("p3fg", current.p3fg)
             if (current.shaderChainEnabled  != base.shaderChainEnabled)  j.put("shaderChainEnabled", current.shaderChainEnabled)
             if (current.shaderChainPreset   != base.shaderChainPreset)   j.put("shaderChainPreset", current.shaderChainPreset)
             if (current.shaderChainScale    != base.shaderChainScale)    j.put("shaderChainScale", current.shaderChainScale)
@@ -3476,6 +3484,7 @@ data class Settings(
             shadeBoostSaturation = if (overrides.has("shadeBoostSaturation")) overrides.getInt("shadeBoostSaturation") else base.shadeBoostSaturation,
             shadeBoostGamma = if (overrides.has("shadeBoostGamma")) overrides.getInt("shadeBoostGamma") else base.shadeBoostGamma,
             fxaa = if (overrides.has("fxaa")) overrides.getBoolean("fxaa") else base.fxaa,
+            p3fg = if (overrides.has("p3fg")) overrides.getBoolean("p3fg") else base.p3fg,
             shaderChainEnabled = if (overrides.has("shaderChainEnabled")) overrides.getBoolean("shaderChainEnabled") else base.shaderChainEnabled,
             shaderChainPreset = if (overrides.has("shaderChainPreset")) overrides.getString("shaderChainPreset") else base.shaderChainPreset,
             shaderChainScale = if (overrides.has("shaderChainScale")) overrides.getInt("shaderChainScale") else base.shaderChainScale,

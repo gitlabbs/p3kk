@@ -496,6 +496,15 @@ protected:
 	void on_unbind_context(rsx::context* ctx) override;
 	void on_release_context_resources(rsx::context* ctx) override;
 	bool present_frame(const rsx::display_flip_info_t& info) override;
+	bool present_frame_impl(const rsx::display_flip_info_t& info);
+
+	// P3FG: состояние показа сгенерированного кадра в пределах одного flip.
+	enum class p3fg_phase : u8 { off, probe, generated };
+	p3fg_phase m_p3fg_phase = p3fg_phase::off;
+	vk::viewable_image* m_p3fg_source = nullptr;   // настоящий кадр, найденный на пробном проходе
+	vk::viewable_image* m_p3fg_output = nullptr;   // сгенерированный кадр (nullptr: пробный проход ничего не дал)
+	bool m_p3fg_probe_done = false;
+	u32 m_p3fg_prev_w = 0, m_p3fg_prev_h = 0;
 	void post_present() override;
 
 	bool on_renderctl(u32 request_code, void* args) override;

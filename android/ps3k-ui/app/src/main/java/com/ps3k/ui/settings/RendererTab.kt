@@ -167,7 +167,13 @@ fun RendererTab(state: MutableState<Settings>) {
                 onChange = { apply(s.copy(fxaa = it)) },
             )
             SettingsDivider()
-            Text(str("p3ss.fg.note"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ToggleRow(
+                label = str("p3fg.label"),
+                value = s.p3fg,
+                description = str("p3fg.description"),
+                notDefault = s.notDefault { it.p3fg },
+                onChange = { apply(s.copy(p3fg = it)) },
+            )
             SettingsDivider()
             val anisoVals = listOf(0, 2, 4, 8, 16)
             SegmentedRow(

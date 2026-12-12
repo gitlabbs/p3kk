@@ -1,27 +1,31 @@
 #pragma once
 
-// P3FG: каркас генерации кадров. НЕ подключён к сборке (нет в CMakeLists.txt) и ничего не делает;
-// описание и стадии: docs/design/p3fg.md.
+// P3FG: генерация кадров (промежуточный кадр на оптическом потоке по самому изображению).
+// Описание и стадии: docs/design/p3fg.md. Включается настройкой Video -> P3FG (по умолчанию выкл.).
 
 #include "../vkutils/image.h"
+#include "../vkutils/commands.h"
 
-#include <array>
-#include <memory>
+#include <string>
 
 namespace vk
 {
 	namespace P3FG
 	{
-		// Кольцо из двух последних настоящих кадров.
-		struct frame_ring
-		{
-			std::array<std::unique_ptr<vk::viewable_image>, 2> frames;
-			u64 counter = 0;            // сколько настоящих кадров показано
-			u64 generated = 0;          // сколько сгенерировано
-			u64 fallbacks = 0;          // сколько раз вернулись к настоящему кадру
+		// Вызывается один раз за настоящий кадр, перед его показом. Копирует кадр (область w x h
+		// пикселей с левого верхнего угла) в кольцо и, если есть предыдущий кадр, строит
+		// промежуточный. Возвращает образ с промежуточным кадром (размер w x h, RGBA8, раскладка
+		// SHADER_READ_ONLY) или nullptr (первый кадр, смена размера, нет поддержки форматов).
+		// Всё записывается в cmd; ничего не отправляет и не ждёт.
+		vk::viewable_image* process(const vk::command_buffer& cmd, vk::viewable_image* src, u32 w, u32 h);
 
-			vk::viewable_image* previous() const { return frames[(counter + 1) & 1].get(); }
-			vk::viewable_image* current() const { return frames[counter & 1].get(); }
-		};
+		// Сброс кольца (пауза, меню, смена сцены): следующий кадр снова станет первым.
+		void reset();
+
+		// Освобождение образов (смена устройства, закрытие рендерера).
+		void destroy();
+
+		// Раз в ~5 с строка для лога («P3FG: ...»), иначе пустая строка.
+		std::string take_stats();
 	}
 }

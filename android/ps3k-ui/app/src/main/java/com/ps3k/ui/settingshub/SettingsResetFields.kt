@@ -42,7 +42,7 @@ internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = map
         "adrenoFbFetch", "aspectRatio", "autoProgressiveScan", "casMode", "casSharpness",
         "customAspectRatio", "deinterlaceMode", "displayBilinear",
         "displayFitMode", "dumpReplaceableTextures", "fmvAspectRatio", "forceMaliFbFetch",
-        "fxaa", "gpuProfile", "gsBackThreadMode", "hardwareDownloadMode", "hwAa1",
+        "fxaa", "p3fg", "gpuProfile", "gsBackThreadMode", "hardwareDownloadMode", "hwAa1",
         "hwAccurateAlphaTest", "loadTextureReplacements",
         "loadTextureReplacementsAsync", "maxAnisotropy", "orientation",
         "osdShowTextureReplacements", "portraitRenderTop", "precacheTextureReplacements",

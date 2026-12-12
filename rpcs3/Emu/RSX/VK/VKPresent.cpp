@@ -13,6 +13,7 @@
 #include "Emu/Cell/Modules/cellVideoOut.h"
 #include "Emu/RSX/rsx_profiler.h"
 #include "vkutils/gpu_timer.h"
+#include "p3fg/p3fg.h"
 
 #include "upscalers/bilinear_pass.hpp"
 #include "upscalers/fsr_pass.h"
@@ -187,6 +188,9 @@ bool VKGSRender::reinitialize_swapchain()
 
 	// Discard the current upscaling pipeline if any
 	m_upscaler.reset();
+
+	// P3FG images were made for the old swapchain; they are made again on the next frame
+	vk::P3FG::destroy();
 
 	// Drain all the queues
 	vkDeviceWaitIdle(*m_device);
@@ -775,7 +779,51 @@ vk::viewable_image* VKGSRender::get_present_source(/* inout */ vk::present_surfa
 	return image_to_flip;
 }
 
+// P3FG: настоящий flip превращается в два показа: сначала сгенерированный кадр между предыдущим и этим,
+// затем сам кадр. Пейсинг даёт swapchain (FIFO): каждый показ ждёт своего vblank.
+// Пробный проход доходит до получения кадра и ничего не показывает: генерация записывается в текущий
+// командный буфер, который уходит вместе с показом сгенерированного кадра.
 bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
+{
+	if (!g_cfg.video.p3fg || !info.emu_flip || info.skip_frame)
+	{
+		if (m_p3fg_prev_w)
+		{
+			vk::P3FG::destroy();
+			m_p3fg_output = nullptr;
+			m_p3fg_prev_w = m_p3fg_prev_h = 0;
+		}
+
+		return present_frame_impl(info);
+	}
+
+	m_p3fg_prev_w = 1; // кольцо создаётся при первом кадре; при выключении освобождается выше
+	m_p3fg_phase = p3fg_phase::probe;
+	m_p3fg_source = nullptr;
+	m_p3fg_output = nullptr;
+	m_p3fg_probe_done = false;
+	present_frame_impl(info);
+
+	if (m_p3fg_probe_done && m_p3fg_output)
+	{
+		m_p3fg_phase = p3fg_phase::generated;
+		present_frame_impl(info);
+	}
+
+	m_p3fg_phase = p3fg_phase::off;
+	m_p3fg_output = nullptr;
+	m_p3fg_source = nullptr;
+	const bool presented = present_frame_impl(info);
+
+	if (const auto line = vk::P3FG::take_stats(); !line.empty())
+	{
+		rsx_log.notice("%s", line);
+	}
+
+	return presented;
+}
+
+bool VKGSRender::present_frame_impl(const rsx::display_flip_info_t& info)
 {
 	ps3k_rsx_phase("flip: begin");
 	if (m_device->is_lost())
@@ -1058,6 +1106,12 @@ bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 		};
 		image_to_flip = get_present_source(&present_info, avconfig);
 
+		// P3FG, второй проход: показываем сгенерированный кадр вместо настоящего (размеры те же).
+		if (m_p3fg_phase == p3fg_phase::generated && m_p3fg_output)
+		{
+			image_to_flip = m_p3fg_output;
+		}
+
 		if (m_frame_dump.take_final) [[unlikely]]
 		{
 			m_frame_dump.take_final = false;
@@ -1101,6 +1155,20 @@ bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 
 		buffer_width = present_info.width;
 		buffer_height = present_info.height;
+	}
+
+	if (m_p3fg_phase == p3fg_phase::probe)
+	{
+		// P3FG, пробный проход: записываем генерацию и выходим до захвата образа swapchain.
+		// Стерео и отсутствие кадра генерацию не получают (результат nullptr).
+		if (image_to_flip && !image_to_flip2 && !stereo_single_image && !avconfig.stereo_enabled)
+		{
+			m_p3fg_output = vk::P3FG::process(*m_current_command_buffer, image_to_flip, buffer_width, buffer_height);
+		}
+
+		m_p3fg_source = image_to_flip;
+		m_p3fg_probe_done = true;
+		return false;
 	}
 
 	if (info.emu_flip)

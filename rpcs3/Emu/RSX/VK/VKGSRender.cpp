@@ -1,5 +1,6 @@
 #include "Emu/RSX/VK/vkutils/descriptors.h"
 #include "stdafx.h"
+#include "p3fg/p3fg.h"
 #include "../Overlays/overlay_compile_notification.h"
 #include "../Overlays/Shaders/shader_loading_dialog_native.h"
 
@@ -1075,6 +1076,9 @@ VKGSRender::~VKGSRender()
 
 	// Upscaler (references some global resources)
 	m_upscaler.reset();
+
+	// P3FG: кольцо кадров принадлежит устройству и не должно пережить его
+	vk::P3FG::destroy();
 
 	// Heaps
 	vk::data_heap_manager::reset();

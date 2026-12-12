@@ -253,6 +253,8 @@ struct cfg_root : cfg::node
 		// the widened top end -- one percent is worth 0.01. Sharing rcas_sharpening_intensity
 		// would mean either clipping at half the useful range (it is clamped 0..100) or widening
 		// that clamp, which would silently change what every existing FSR config means.
+		// P3FG: промежуточный кадр на оптическом потоке между настоящими (30 -> 60 fps). Выкл. по умолчанию.
+		cfg::_bool p3fg{ this, "P3FG", false, true };
 		cfg::uint<0, 200> sgsr_sharpening_intensity{ this, "SGSR Edge Sharpness", 100, true };
 		cfg::_bool disable_blit_engine_upscaling{ this, "Disable Blit Engine Upscaling", false, true };
 
