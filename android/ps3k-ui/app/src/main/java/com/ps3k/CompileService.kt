@@ -42,6 +42,9 @@ object BackgroundCompile {
 
     val active = mutableStateOf<String?>(null)
 
+    /** Вызывается по окончании подготовки без запуска игры: (путь к EBOOT, успешно ли). Ставит [AutoPrepare]. */
+    @Volatile var finishedHook: ((String, Boolean) -> Unit)? = null
+
     /** Путь к EBOOT.BIN установленной игры во внутреннем хранилище; null для образа или content://. */
     fun ebootFor(game: GameInfo): String? {
         val path = game.uri.path ?: return null
@@ -122,6 +125,7 @@ class CompileService : Service() {
         val st = Run()
 
         BackgroundCompile.active.value = title
+        var succeeded = false
         try {
             val id = ProgressRepository.create(applicationContext, "Подготовка $title", silent = true) { u ->
                 val msg = u.message
@@ -155,6 +159,7 @@ class CompileService : Service() {
             }
             runCatching { PS3K.instance.setCompileWorkers(0, false) }
             val err = st.failed
+            succeeded = err == null
             nm.notify(
                 DONE_ID,
                 build(this, title, if (err == null) "Игра подготовлена — первый запуск будет быстрым" else "Подготовка прервана: $err", -1, ongoing = false),
@@ -162,6 +167,7 @@ class CompileService : Service() {
         } finally {
             runCatching { PS3K.instance.setCompileWorkers(0, false) }
             BackgroundCompile.active.value = null
+            runCatching { BackgroundCompile.finishedHook?.invoke(eboot, succeeded) }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }

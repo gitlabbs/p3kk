@@ -114,6 +114,14 @@ fun HomeScreen(
                                 com.ps3k.CompileService.startCompileOnly(context, g.displayTitle(EnglishTitles.enabled.value), eboot)
                             },
                         ) { Text(if (busy) "Уже готовится другая игра" else "Подготовить игру") }
+                        var auto by remember { mutableStateOf(com.ps3k.AutoPrepare.enabled(context)) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Switch(
+                                checked = auto,
+                                onCheckedChange = { auto = it; com.ps3k.AutoPrepare.setEnabled(context, it) },
+                            )
+                            Text("  Готовить новые игры сам после установки", fontSize = 13.sp)
+                        }
                         if (remember { com.ps3k.BackgroundCompile.batteryRestricted(context) }) {
                             Text("Чтобы подготовка не прерывалась при заблокированном экране, разреши приложению работу без ограничений батареи.", color = Color(0xFFA8A8B0), fontSize = 12.sp)
                             androidx.compose.material3.TextButton(onClick = { com.ps3k.BackgroundCompile.openBatterySettings(context) }) { Text("Настройки батареи") }
