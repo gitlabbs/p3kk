@@ -4936,7 +4936,16 @@ bool spu_thread::do_putllc(const spu_mfc_cmd& args)
 		static const bool s_putllc_sites = []
 		{
 			const char* v = std::getenv("PS3K_PUTLLC_SITES");
-			return v && v[0] == '1' && v[1] == '\0';
+			if (v && v[0] == '1' && v[1] == '\0')
+			{
+				return true;
+			}
+
+			// DOA5 Last Round (NPEB02203): ~125k barriers a second from SPURS kernel loops (SPU pc
+			// 0x00ad4, 0x07f78, 0x04708) hold the PPU on the writer lock. On at this rate the site
+			// histogram costs nothing measurable, and the loop dump below names the code, so one
+			// ordinary run of that title gives the log needed without editing driver_env.txt.
+			return Emu.GetTitleID() == "NPEB02203";
 		}();
 
 		if (s_putllc_sites) [[unlikely]]
@@ -4951,7 +4960,7 @@ bool spu_thread::do_putllc(const spu_mfc_cmd& args)
 		// bytes, so "not in that list" does not mean "not a pattern". Without the code there is no
 		// way to tell whether PUTLLC16 could ever apply here or whether the fix lies elsewhere.
 		// Fires once per PC, at most four PCs, only after a site is clearly hot.
-		if (s_putllc_sites && putllc_barrier > 1000000) [[unlikely]]
+		if (s_putllc_sites && putllc_barrier > 100000) [[unlikely]]
 		{
 			static atomic_t<u32> s_dumped_pcs[4]{};
 
