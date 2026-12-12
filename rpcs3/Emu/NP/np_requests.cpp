@@ -979,6 +979,16 @@ namespace np
 			ensure(async_transactions.insert({req_id, trans_ctx}).second, "transaction_async_handler: async_transactions insert failed");
 		}
 
+		// PS3K: without an RPCN login nobody will ever answer a TUS request (PSN is simulated).
+		// The request used to sit for the full 60 s timeout, and the game then showed "An error
+		// has occurred (8002a10f)" (SCE_NP_COMMUNITY_ERROR_TIMEOUT) while its menu kept polling
+		// the transaction every ~100 ms. Answer at once with what a real server says to a user it
+		// has no record of, which games treat as "no data yet" and carry on.
+		if (!get_rpcn()->is_authentified() && idm::get_unlocked<tus_transaction_ctx>(trans_ctx->idm_id))
+		{
+			trans_ctx->result = SCE_NP_COMMUNITY_SERVER_ERROR_USER_NOT_ASSIGNED;
+		}
+
 		if (async)
 		{
 			trans_ctx->thread = std::thread(worker_function, std::move(lock));
