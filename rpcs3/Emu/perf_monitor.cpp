@@ -50,9 +50,9 @@ namespace
 
 	ps3k_affinity_guard s_affinity_guard;
 
-	std::string ps3k_read_comm(const std::string& path)
+	std::string ps3k_read_comm(const std::string& path, usz max_len = 32)
 	{
-		std::string out(32, '\0');
+		std::string out(max_len, '\0');
 		const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
 
 		if (fd < 0)
@@ -248,7 +248,7 @@ namespace
 			const u32 tid = static_cast<u32>(std::strtoul(e->d_name, nullptr, 10));
 			const std::string base = fmt::format("/proc/self/task/%u/", tid);
 
-			std::string stat = ps3k_read_comm(base + "stat");
+			std::string stat = ps3k_read_comm(base + "stat", 1024);
 			const usz close = stat.rfind(')');
 
 			if (close == std::string::npos)
@@ -283,7 +283,7 @@ namespace
 
 			// schedstat: run_ns wait_ns slices
 			{
-				const std::string ss = ps3k_read_comm(base + "schedstat");
+				const std::string ss = ps3k_read_comm(base + "schedstat", 128);
 				unsigned long long run = 0, wait = 0;
 				if (std::sscanf(ss.c_str(), "%llu %llu", &run, &wait) == 2)
 				{
