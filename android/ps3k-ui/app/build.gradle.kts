@@ -36,18 +36,9 @@ android {
         versionCode = (project.findProperty("ps3k.versionCode") as String?)?.toInt() ?: 1
         versionName = (project.findProperty("ps3k.versionName") as String?) ?: "0.1.0-dev"
 
-        // PS3K's UI reads these. STORAGE_ALL_FILES gates the all-files storage path in
-        // onboarding; IN_APP_UPDATER gates the in-app GitHub-release updater.
-        //
-        // These are the github values; the play flavor overrides all three below.
-        //
-        // The warning that used to live here was right and is now acted on: a runtime boolean
-        // does nothing about the PERMISSION in the bundle, which is what Play rejects. The
-        // permissions have moved into the github flavor's manifest, so the play bundle does not
-        // declare them at all.
+        // STORAGE_ALL_FILES gates the all-files storage path in onboarding. One distribution only
+        // (sideloaded APK), so it is always on; MANAGE_EXTERNAL_STORAGE is in the main manifest.
         buildConfigField("boolean", "STORAGE_ALL_FILES", "true")
-        buildConfigField("boolean", "IN_APP_UPDATER", "true")
-        buildConfigField("boolean", "FRAME_GENERATION", "true")
 
         ndk {
             // The core is arm64-only.
@@ -68,40 +59,6 @@ android {
                 // already proven to work.
                 arguments += listOf("-DANDROID_STL=c++_static")
             }
-        }
-    }
-
-    // Two distributions, and they are not interchangeable.
-    //
-    // github is the sideloaded build: it updates itself from GitHub releases, can be pointed at
-    // an arbitrary data folder, and ships frame generation.
-    //
-    // play is what Google Play will accept. Self-updating is forbidden outright, all-files
-    // storage is a policy review it does not need, and frame generation is left out. The
-    // applicationId differs so the two install side by side instead of over each other.
-    flavorDimensions += "distribution"
-
-    productFlavors {
-        create("github") {
-            dimension = "distribution"
-        }
-
-        create("play") {
-            dimension = "distribution"
-            applicationId = "com.ps3k.play"
-
-            buildConfigField("boolean", "STORAGE_ALL_FILES", "false")
-            buildConfigField("boolean", "IN_APP_UPDATER", "false")
-            buildConfigField("boolean", "FRAME_GENERATION", "false")
-
-            // Frame generation is excluded by SOURCE SET, not by a packaging filter: a
-            // packaging block inside a flavor is not honoured and silently applied to both,
-            // which dropped the library from the github build too. libps3k_lsfg.so lives in
-            // src/github/jniLibs, so only that flavor bundles it.
-            //
-            // Excluding the file is the whole exclusion. The shim is dlopen'd by name, and the
-            // core already reports frame generation unavailable when the library is absent,
-            // which is the same path a device that cannot run it takes.
         }
     }
 
@@ -220,17 +177,13 @@ android {
     }
 }
 
-// The github APKs compress the app's dex files as well, the way the native libraries above already
+// The APKs compress the app's dex files as well, the way the native libraries above already
 // are: a sideloaded APK is downloaded exactly as built, so this takes about 4 MB off the download.
 // Android unpacks the code at install, which costs about as much on the device, and it is the
-// packaging every app used before AGP started storing dex uncompressed. The play build keeps them
-// uncompressed: Play compresses every download itself, so there it would only grow the install.
-// Set per variant because a packaging block inside a flavor applies to both (see productFlavors).
+// packaging every app used before AGP started storing dex uncompressed.
 androidComponents {
     onVariants { variant ->
-        if (variant.flavorName == "github") {
-            variant.packaging.dex.useLegacyPackaging.set(true)
-        }
+        variant.packaging.dex.useLegacyPackaging.set(true)
     }
 }
 

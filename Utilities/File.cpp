@@ -169,9 +169,7 @@ static fs::error to_error(DWORD e)
 #include <mach-o/dyld.h>
 #include <limits.h>
 // The iOS SDK ships no <sys/disk.h>.
-#if !TARGET_OS_IPHONE
 #include <sys/disk.h>
-#endif
 #include <sys/param.h>
 #include <sys/mount.h>
 #elif defined(__linux__) || defined(__sun)
@@ -2657,12 +2655,7 @@ const std::string& fs::get_config_dir([[maybe_unused]] bool get_config_subdirect
 
 #ifdef __APPLE__
 		if (const char* home = ::getenv("HOME"))
-#if TARGET_OS_IPHONE
-			// The Files app lists Documents, so the player can reach dev_hdd0 there.
-			dir = home + "/Documents"s;
-#else
 			dir = home + "/Library/Application Support"s;
-#endif
 #else
 		if (const char* conf = ::getenv("XDG_CONFIG_HOME"))
 			dir = conf;
@@ -2710,12 +2703,7 @@ const std::string& fs::get_cache_dir()
 
 #ifdef __APPLE__
 		if (const char* home = ::getenv("HOME"))
-#if TARGET_OS_IPHONE
-			// iOS purges Library/Caches under disk pressure, and the shm backing file lives in this directory.
-			dir = home + "/Library/Application Support"s;
-#else
 			dir = home + "/Library/Caches"s;
-#endif
 #else
 		if (const char* cache = ::getenv("XDG_CACHE_HOME"))
 			dir = cache;

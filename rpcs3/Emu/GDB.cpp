@@ -130,9 +130,6 @@ void gdb_thread::start_server()
 	// that any app on the device could connect to.
 	GDB.notice("GDB Server is disabled on Android.");
 	return;
-#elif defined(__APPLE__) && TARGET_OS_IPHONE
-	GDB.notice("GDB Server is disabled on iOS.");
-	return;
 #endif
 
 	auto sname = g_cfg.misc.gdb_server.to_string();

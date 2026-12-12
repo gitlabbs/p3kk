@@ -5,16 +5,12 @@
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
-#if !TARGET_OS_IPHONE
 #include "ds3_pad_handler.h"
 #include "ds4_pad_handler.h"
 #include "dualsense_pad_handler.h"
 #include "skateboard_pad_handler.h"
 #include "ps_move_handler.h"
 #if defined(__ANDROID__) || defined(__APPLE__)
-#include "virtual_pad_handler.h"
-#endif
-#else
 #include "virtual_pad_handler.h"
 #endif
 #ifdef _WIN32
@@ -957,15 +953,6 @@ std::shared_ptr<PadHandlerBase> pad_thread::GetHandler(pad_handler type)
 #else
 		return std::make_shared<keyboard_pad_handler>();
 #endif
-#if TARGET_OS_IPHONE
-	// The HID handlers reach IOKit through hidapi, which the iOS SDK lacks, so they are not built there.
-	case pad_handler::ds3:
-	case pad_handler::ds4:
-	case pad_handler::dualsense:
-	case pad_handler::skateboard:
-	case pad_handler::move:
-		return std::make_shared<NullPadHandler>();
-#else
 	case pad_handler::ds3:
 		return std::make_shared<ds3_pad_handler>();
 	case pad_handler::ds4:
@@ -976,7 +963,6 @@ std::shared_ptr<PadHandlerBase> pad_thread::GetHandler(pad_handler type)
 		return std::make_shared<skateboard_pad_handler>();
 	case pad_handler::move:
 		return std::make_shared<ps_move_handler>();
-#endif
 #ifdef _WIN32
 	case pad_handler::xinput:
 		return std::make_shared<xinput_pad_handler>();

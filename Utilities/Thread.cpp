@@ -4338,14 +4338,9 @@ void thread_base::start()
 	pthread_attr_init(&attrs);
 	pthread_attr_setstacksize(&attrs, 0x800000);
 	
-#if TARGET_OS_IPHONE
-	// A real-time policy puts every emulator thread above the main thread and iOS kills the app.
-	pthread_attr_set_qos_class_np(&attrs, QOS_CLASS_USER_INITIATED, 0);
-#else
 	pthread_attr_set_qos_class_np(&attrs, QOS_CLASS_USER_INTERACTIVE, 0);
 	pthread_attr_setschedpolicy(&attrs, SCHED_RR);
 	pthread_attr_setschedparam(&attrs, &sp);
-#endif
 	ensure(pthread_create(&thread_id, &attrs, entry_point, this) == 0);
 #else
 	pthread_t thread_id{};

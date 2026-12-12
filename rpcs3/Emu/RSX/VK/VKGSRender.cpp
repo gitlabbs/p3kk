@@ -35,25 +35,6 @@
 #include "ios_jit_dual_map.h"
 #endif
 
-#if TARGET_OS_IPHONE
-namespace
-{
-	// glslang builds its built-in symbol tables on the first parse of a GLSL version, which costs tens of
-	// milliseconds on the RSX thread. The empty shader pays that at boot instead. It uses "#version 450" like the RSX
-	// programs, because glslang keeps one set of tables per version.
-	std::unique_ptr<named_thread<std::function<void()>>> s_glslang_prewarm;
-
-	void start_glslang_prewarm()
-	{
-		s_glslang_prewarm = std::make_unique<named_thread<std::function<void()>>>("RSX glslang prewarm"sv, []()
-		{
-			std::string source = "#version 450\nlayout(location=0) out vec4 ocol;\nvoid main()\n{\n\tocol = vec4(0.);\n}\n";
-			std::vector<u32> spv;
-			spirv::compile_glsl_to_spv(spv, source, ::glsl::glsl_fragment_program, ::glsl::glsl_rules_vulkan);
-		});
-	}
-}
-#endif
 
 namespace vk
 {
@@ -710,9 +691,6 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 #endif
 
 	spirv::initialize_compiler_context();
-#if TARGET_OS_IPHONE
-	start_glslang_prewarm();
-#endif
 	vk::initialize_pipe_compiler(preferred_compiler_threads);
 
 	m_prog_buffer = std::make_unique<vk::program_cache>
@@ -1062,9 +1040,6 @@ VKGSRender::~VKGSRender()
 
 	// Shaders
 	vk::destroy_pipe_compiler();        // Ensure no pending shaders being compiled
-#if TARGET_OS_IPHONE
-	s_glslang_prewarm.reset();
-#endif
 	spirv::finalize_compiler_context(); // Shut down the glslang compiler
 	m_prog_buffer->clear();             // Delete shader objects
 	vk::glsl::destroy_shared_descriptor_pools(); // PS3K: the draw programs' pools, after them
@@ -1431,10 +1406,6 @@ void VKGSRender::on_semaphore_acquire_wait()
 #endif
 }
 
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-// Set while the frame-end quota check asks on_vram_exhausted for an eviction
-static bool s_texture_quota_eviction = false;
-#endif
 
 bool VKGSRender::on_vram_exhausted(rsx::problem_severity severity)
 {
@@ -1481,20 +1452,7 @@ bool VKGSRender::on_vram_exhausted(rsx::problem_severity severity)
 	const auto resources = res();
 	bool texture_cache_relieved = false;
 #ifdef __APPLE__
-#if TARGET_OS_IPHONE
-	// iOS is often killed before fatal, so evict at severe too, at most every 5 s as it needs the hard sync
-	static std::chrono::steady_clock::time_point s_last_severe_eviction{};
-	bool severe_eviction = s_texture_quota_eviction;
-
-	if (const auto now = std::chrono::steady_clock::now();
-		severity == rsx::problem_severity::severe && resources && now - s_last_severe_eviction >= std::chrono::seconds(5))
-	{
-		s_last_severe_eviction = now;
-		severe_eviction = resources->texture_cache.is_overallocated();
-	}
-#else
 	constexpr bool severe_eviction = false;
-#endif
 
 	if (severity >= rsx::problem_severity::fatal || severe_eviction)
 #else
@@ -1658,39 +1616,6 @@ bool VKGSRender::on_vram_exhausted(rsx::problem_severity severity)
 #ifdef __APPLE__
 void VKGSRender::enforce_texture_cache_quota()
 {
-#if TARGET_OS_IPHONE
-	// Once a second, as is_overallocated logs each time it trips
-	static std::chrono::steady_clock::time_point s_last_check{};
-	static bool s_released_without_sync = false;
-
-	const auto resources = res();
-	const auto now = std::chrono::steady_clock::now();
-	if (!resources || now - s_last_check < std::chrono::seconds(1))
-	{
-		return;
-	}
-
-	s_last_check = now;
-	if (!resources->texture_cache.is_overallocated())
-	{
-		s_released_without_sync = false;
-		return;
-	}
-
-	if (!s_released_without_sync)
-	{
-		// Released sections and temporary copies go first, as dropping them needs no hard sync
-		s_released_without_sync = true;
-		resources->texture_cache.handle_memory_pressure(rsx::problem_severity::moderate);
-		return;
-	}
-
-	// Still over a second later, so evict unused textures; low severity leaves the surface cache alone
-	s_released_without_sync = false;
-	s_texture_quota_eviction = true;
-	on_vram_exhausted(rsx::problem_severity::low);
-	s_texture_quota_eviction = false;
-#endif
 }
 #endif
 

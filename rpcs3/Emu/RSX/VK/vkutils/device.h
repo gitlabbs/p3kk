@@ -121,19 +121,6 @@ namespace vk
 			bool synchronization_2 = false;
 			bool unrestricted_depth_range = false;
 
-			// VK_ANDROID_external_memory_android_hardware_buffer together with its dependency
-			// VK_EXT_queue_family_foreign, which unlike the other three was never promoted to core.
-			// True only when the device offers both, and then both ARE requested at vkCreateDevice,
-			// so this flag always means "enabled on the logical device": PS3K remote play shares
-			// captured frames with the video encoder as AHardwareBuffers (VKPresent.cpp).
-			//
-			// Frame generation used AHardwareBuffers too, back when it ran on its own VkDevice, and
-			// this was once latched from the physical device alone while the extension stayed off,
-			// the latch-without-enable shape that produced a null-function-pointer crash elsewhere
-			// in this header. Keep the probe and the request together.
-			bool external_memory_ahb = false;
-			bool external_semaphore_fd = false;
-
 			// Memory model and null descriptor: optional device features, requested when present.
 			// Left over from the removed frame generator; harmless, kept until measured.
 			bool vulkan_memory_model = false;
@@ -336,7 +323,6 @@ namespace vk
 		bool get_vulkan_memory_model_support() const { return pgpu->optional_features_support.vulkan_memory_model; }
 		bool get_null_descriptor_support() const { return pgpu->optional_features_support.null_descriptor; }
 		bool get_external_memory_host_support() const { return pgpu->optional_features_support.external_memory_host; }
-		bool get_external_memory_ahb_support() const { return pgpu->optional_features_support.external_memory_ahb; }
 		bool get_memory_budget_support() const { return pgpu->optional_features_support.memory_budget; }
 		bool get_surface_capabilities_2_support() const { return pgpu->optional_features_support.surface_capabilities_2; }
 		bool get_debug_utils_support() const;

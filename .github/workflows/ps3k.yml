@@ -48,7 +48,7 @@ jobs:
           packages: platform-tools
       - name: Compile Kotlin
         working-directory: android/ps3k-ui
-        run: ./gradlew :app:compileGithubDebugKotlin -Pps3k.minSdk=36 -Dorg.gradle.jvmargs="-Xmx4g" --stacktrace
+        run: ./gradlew :app:compileDebugKotlin -Pps3k.minSdk=36 -Dorg.gradle.jvmargs="-Xmx4g" --stacktrace
 
   android:
     name: Android arm64
@@ -210,13 +210,13 @@ jobs:
         env:
           CFLAGS: -w
           CXXFLAGS: -w
-        run: ./gradlew :app:assembleGithubDebug -Pps3k.minSdk=$APP_MIN_SDK -Pps3k.versionCode=${{ github.run_number }} -Pps3k.versionName=0.1.${{ github.run_number }}-dev -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" --stacktrace
+        run: ./gradlew :app:assembleDebug -Pps3k.minSdk=$APP_MIN_SDK -Pps3k.versionCode=${{ github.run_number }} -Pps3k.versionName=0.1.${{ github.run_number }}-dev -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
           name: ps3k-android-arm64
-          path: android/ps3k-ui/app/build/outputs/apk/github/debug/*.apk
+          path: android/ps3k-ui/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           # Бесплатный лимит Actions storage на приватный репозиторий — 0,5 ГБ; APK ~66 МБ,
           # поэтому хранится сутки (скачать успеваешь), а не 90 дней по умолчанию.
@@ -227,7 +227,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK=$(ls android/ps3k-ui/app/build/outputs/apk/github/debug/*.apk | head -1)
+          APK=$(ls android/ps3k-ui/app/build/outputs/apk/debug/*.apk | head -1)
           cp "$APK" ps3k-debug.apk
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
           gh release create latest ps3k-debug.apk --latest --title "PS3K 0.1.${{ github.run_number }}-dev (debug)" --notes "Сборка из $(git rev-parse --short HEAD), $(date -u +%F)"

@@ -6,10 +6,6 @@
 #ifdef __APPLE__
 // Included directly: an undefined TARGET_OS_IPHONE would silently read as 0 below.
 #include <TargetConditionals.h>
-#if TARGET_OS_IPHONE
-#include <malloc/malloc.h>
-#include <os/proc.h>
-#endif
 #endif
 
 namespace vk
@@ -234,48 +230,7 @@ namespace vk
 	// Pressure from the process's jetsam headroom, since MoltenVK reports unified memory as device-local.
 	static rsx::problem_severity headroom_load_severity()
 	{
-#if TARGET_OS_IPHONE
-		constexpr u64 moderate_below_mib = 1536;
-		constexpr u64 severe_below_mib = 1024;
-		constexpr auto relief_interval = std::chrono::seconds(5);
-		constexpr auto critical_hold = std::chrono::seconds(5);
-
-		const s64 now = std::chrono::steady_clock::now().time_since_epoch().count();
-		const bool os_critical = now - s_os_memory_critical_at.load() < std::chrono::duration_cast<std::chrono::steady_clock::duration>(critical_hold).count();
-
-		// 0 means the kernel has no figure (or the process is already over), not "no memory left".
-		const u64 headroom = os_proc_available_memory();
-		if (!headroom && !os_critical)
-		{
-			return rsx::problem_severity::low;
-		}
-
-		const u64 headroom_mib = headroom / 0x100000;
-		const auto severity =
-			os_critical || headroom_mib < severe_below_mib ? rsx::problem_severity::severe :
-			headroom_mib < moderate_below_mib ? rsx::problem_severity::moderate :
-			rsx::problem_severity::low;
-
-		if (severity == rsx::problem_severity::low)
-		{
-			return severity;
-		}
-
-		static std::atomic<s64> s_last_relief{0};
-		s64 last = s_last_relief.load();
-		if (now - last >= std::chrono::duration_cast<std::chrono::steady_clock::duration>(relief_interval).count() &&
-			s_last_relief.compare_exchange_strong(last, now))
-		{
-			const u64 released = malloc_zone_pressure_relief(nullptr, 0);
-			rsx_log.warning("Process memory headroom is %lluM (%s pressure%s). Returned %llu bytes of free heap to the system.",
-				headroom_mib, severity == rsx::problem_severity::severe ? "severe" : "moderate",
-				os_critical ? ", system critical" : "", released);
-		}
-
-		return severity;
-#else
 		return rsx::problem_severity::low;
-#endif
 	}
 
 	rsx::problem_severity vmm_determine_memory_load_severity(bool include_headroom)

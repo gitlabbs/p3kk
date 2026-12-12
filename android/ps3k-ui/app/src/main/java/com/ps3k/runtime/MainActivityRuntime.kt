@@ -2051,15 +2051,6 @@ open class MainActivityRuntime : ComponentActivity() {
         runCatching { com.ps3k.config.ConfigStore.seedFreshInstallDefaults(applicationContext) }
         // One-time: existing capable devices also get the Low Latency default (matches fresh installs).
         runCatching { com.ps3k.config.ConfigStore.migrateLowLatencyOff(applicationContext) }
-        // Steer the renderer's Auto resolution to Vulkan HW on Adreno (tile-memory framebuffer-fetch
-        // fast path); Mali/others stay on OpenGL. Sets a native flag GSUtil::GetPreferredRenderer reads
-        // before the GS starts, so an explicit GL/SW pick still wins. Re-asserted each launch.
-        runCatching {
-            com.ps3k.bridge.NativeApp.setPreferVulkan(
-                com.ps3k.GpuInfo.rendererName()?.contains("Adreno", ignoreCase = true) == true
-            )
-        }
-
         // Default resources — shaders, GameIndex, fonts, fullscreenui,
         // patches.zip, controller DB. assetCopyRoot resolves to the
         // user's chosen systemDir (now valid post-setup) so emucore

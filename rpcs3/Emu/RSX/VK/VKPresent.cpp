@@ -22,9 +22,7 @@
 #endif
 #include "upscalers/aa_pass.h"
 #include "upscalers/nearest_pass.hpp"
-#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
 #include "upscalers/librashader_pass.h"
-#endif
 #include "util/asm.hpp"
 #include "util/video_provider.h"
 
@@ -1738,12 +1736,10 @@ bool VKGSRender::present_frame_impl(const rsx::display_flip_info_t& info)
 		{
 			m_upscaler = std::make_unique<vk::fsr_upscale_pass>();
 		}
-#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
 		else if (m_output_scaling == output_scaling_mode::shader)
 		{
 			m_upscaler = std::make_unique<vk::librashader_upscale_pass>();
 		}
-#endif
 #ifdef __ANDROID__
 		else if (m_output_scaling == output_scaling_mode::sgsr)
 		{

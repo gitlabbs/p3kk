@@ -67,11 +67,12 @@
 
 ### 3.2. Остатки наследия ARMSX3
 Аудит с рекомендациями и рисками: `docs/design/legacy-cleanup.md`.
-- [ ] Варианты сборки `github`/`play`: оставить один (правка Gradle и workflow, делать с проверкой CI).
-- [ ] Блоки iOS (`TARGET_OS_IPHONE`, около 70 мест в 35 файлах): на Android выключены; не трогать без проверки сборкой, убирать по одному.
-- [ ] Вычистить в ядре режим offscreen в swapchain и OpenGL-бэкенд RPCS3 (880 КБ, вплетён в фабрику рендера и CMake): только по одному, с проверкой сборкой.
-- [ ] Убрать из `device.cpp` запрос двух необязательных возможностей Vulkan, оставшийся от LSFG (после замеров).
-- [x] Remote Play, XMB, порталы игрушек, RetroAchievements, SecondScreen, ANGLE-вызовы, слова PCSX2/NetherSX2/AetherSX2 вне лицензий: убраны и скомпилированы. Код захвата в `VKPresent.cpp` выключен `#if 0` (удалить целиком отдельным шагом).
+- [x] Варианты сборки `github`/`play`: оставлен один вариант (2026-12-12, пачка 4): убраны flavor-размерность, `src/play` (DocumentsProvider) и `src/github`; разрешение `MANAGE_EXTERNAL_STORAGE` и файл лицензий перенесены в `main`; команды в workflow теперь `compileDebugKotlin` / `assembleDebug`, APK по пути `outputs/apk/debug`; из `build-variants.sh` убраны остатки LSFG. Проверить: Kotlin check и полная сборка в CI.
+- [~] Блоки iOS: все блоки, где `TARGET_OS_IPHONE` решает исход (`#if TARGET_OS_IPHONE`, `defined(__APPLE__) && TARGET_OS_IPHONE`, `!TARGET_OS_IPHONE`), вычищены скриптом в 20 файлах (−290 строк, на Android препроцессор выдаёт то же самое). Остались: заголовки `system_config.h`, `system_config_types.h`, `display.h` (чтобы не менять ключ кэша SPU, трогать вместе с 1.8.2) и около 30 упоминаний внутри чисто macOS-условий (`defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)`), апстримный код macOS: не трогать до 1.8.2.
+- [ ] Вычистить в ядре режим offscreen в swapchain и OpenGL-бэкенд RPCS3 (880 КБ, 42 файла): **не делается вслепую**. Карта связей: `RSXRendererFactory.cpp` (создание `GLGSRender`), `CgBinaryProgram.cpp` (включает `GLVertexProgram.h`/`GLFragmentProgram.h`), `title.cpp` (`glutils/capabilities.h`), `android/src/ps3k-core.cpp` (GLGSRender, EGL-контекст, ANGLE), CMake (`RSX/GL/*`, `OpenGL_ES.cpp`, `GLSLES.cpp`). Общие генераторы GLSL (`GLCommonDecompiler`) нужны и Vulkan-пути, их оставить. Порядок: фабрика → ps3k-core.cpp → CMake → файлы, по одному шагу на сборку.
+- [x] Убрать из `device.cpp` запрос двух необязательных возможностей Vulkan, оставшийся от LSFG: убраны `VK_ANDROID_external_memory_android_hardware_buffer` (+ `queue_family_foreign`) и `external_semaphore_fd`, их поля и геттер; строка лога про «требования к генерации кадров» переименована.
+- [x] `GpuInfo.kt` (проверка «Adreno» для выбора OpenGL) и заглушка `setPreferVulkan` удалены.
+- [x] Remote Play, XMB, порталы игрушек, RetroAchievements, SecondScreen, ANGLE-вызовы, слова PCSX2/NetherSX2/AetherSX2 вне лицензий: убраны и скомпилированы. Код захвата удалён (проверено 2026-12-12: `#if 0` в `VKPresent.cpp` больше нет).
 - [c] Русский текст в коде (`i18n/Ru.kt`), JSON и английский словарь удалены.
 - [ ] Лицензии (`open_source_licenses.json`, `NOTICE.md`): пересмотреть после перехода на 1.8.2.
 

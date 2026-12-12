@@ -298,7 +298,6 @@ public final class NativeApp {
     public static void renderTvShader(int v) { Unsupported.note("renderTvShader"); }
     public static void renderShadeBoost(boolean e, int b, int c, int s, int g) { Unsupported.note("renderShadeBoost"); }
     public static boolean applyGSSettingsLive() { Unsupported.note("applyGSSettingsLive"); return false; }
-    public static void setPreferVulkan(boolean e) { /* Vulkan is the only backend */ }
 
     /**
      * [MAPPED] The console aspect index the UI stores, which is RendererTab's

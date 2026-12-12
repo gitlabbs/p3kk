@@ -42,10 +42,8 @@
          Sideload/GitHub builds only. The Play flavour must NOT ship this (the
          policy needs a declared exemption); that is what the STORAGE_ALL_FILES
          buildConfig flag gates in code. -->
-    <!-- REQUEST_INSTALL_PACKAGES, MANAGE_EXTERNAL_STORAGE and the updater's FileProvider are
-         declared by the GITHUB flavor only, in src/github/AndroidManifest.xml. Play rejects the
-         permission present in the bundle, not the code path behind a runtime flag, so none of
-         them may sit here where both flavors inherit them. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
 
     <!-- Optional motion controls (Pad settings). Not required, so the Play install
          isn't gated for devices without a gyroscope. -->

@@ -12,3 +12,8 @@
 | iOS | `TARGET_OS_IPHONE` в 12 файлах; `__APPLE__` в ≈100 файлах — это апстрим-код RPCS3 для macOS, не iOS | `TARGET_OS_IPHONE` убрать (только 12 файлов); `__APPLE__` не трогать: правка апстрима без выгоды и усложняет слияния. | низкий / не нужно |
 
 Порядок, когда будет сборка: ANGLE/`GpuInfo` → `TARGET_OS_IPHONE` → RetroAchievements → один flavor. RPCN и порталы — по отдельному решению.
+
+
+## Статус 2026-12-12 (пачка 4)
+- Сделано: один вариант сборки (flavor `github`/`play` убраны), блоки `TARGET_OS_IPHONE` (скрипт-«упрощатель» условий: TARGET_OS_IPHONE=0, `defined(__ANDROID__)`=1, остальное не трогает), остатки LSFG в `device.cpp`/`build-variants.sh`, `GpuInfo`.
+- Не сделано (решение: только с проверкой сборкой по шагам): OpenGL-бэкенд и offscreen-режим swapchain; RetroAchievements (если ещё есть); RPCN и порталы по решению пользователя.

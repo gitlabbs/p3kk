@@ -22,9 +22,6 @@
 #ifdef __APPLE__
 // Included directly: an undefined TARGET_OS_IPHONE would silently read as 0 below.
 #include <TargetConditionals.h>
-#if TARGET_OS_IPHONE
-#include <mach/mach.h>
-#endif
 #endif
 
 namespace vk
@@ -246,21 +243,12 @@ namespace vk
 		optional_features_support.synchronization_2        = device_extensions.is_supported(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
 		optional_features_support.unrestricted_depth_range = device_extensions.is_supported(VK_EXT_DEPTH_RANGE_UNRESTRICTED_EXTENSION_NAME);
 #ifdef __ANDROID__
-		// Remote play's frame sharing. Both or neither, and requested at vkCreateDevice whenever
-		// true -- see the note there.
-		optional_features_support.external_memory_ahb      = device_extensions.is_supported(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) &&
-			device_extensions.is_supported(VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
-		optional_features_support.external_semaphore_fd    = device_extensions.is_supported(VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME);
 		optional_features_support.vulkan_memory_model      = !!vk12_info.vulkanMemoryModel;
 		optional_features_support.null_descriptor          = !!robustness2_info.nullDescriptor;
 
-		// Reported unconditionally because these decide whether frame generation can exist at all
-		// on this device, and the answer is otherwise invisible until something fails much later.
-		rsx_log.notice("Vulkan: frame generation requirements -- vulkanMemoryModel: %s, nullDescriptor: %s"
-			" (AHardwareBuffer external memory, for remote play: %s)",
+		rsx_log.notice("Vulkan: vulkanMemoryModel: %s, nullDescriptor: %s",
 			optional_features_support.vulkan_memory_model ? "yes" : "NO",
-			optional_features_support.null_descriptor ? "yes" : "NO",
-			optional_features_support.external_memory_ahb ? "yes" : "no");
+			optional_features_support.null_descriptor ? "yes" : "NO");
 #endif
 #ifdef __APPLE__
 		optional_features_support.portability              = device_extensions.is_supported(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
@@ -818,25 +806,6 @@ namespace vk
 		}();
 
 		return std::min(device_local, android_budget);
-#elif defined(__APPLE__) && TARGET_OS_IPHONE
-		// MoltenVK reports the one shared pool as device-local, so budget half the process's jetsam limit instead.
-		static const u64 ios_budget = []() -> u64
-		{
-			constexpr u64 mb = 0x100000;
-			constexpr u64 floor_bytes = 1024 * mb;
-			constexpr u64 ceiling_bytes = 2560 * mb;
-
-			task_vm_info_data_t info{};
-			mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-			if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
-			{
-				return floor_bytes;
-			}
-
-			return std::clamp<u64>((info.phys_footprint + info.limit_bytes_remaining) / 2, floor_bytes, ceiling_bytes);
-		}();
-
-		return std::min(device_local, ios_budget);
 #else
 		return device_local;
 #endif
@@ -967,23 +936,6 @@ namespace vk
 		{
 			requested_extensions.push_back(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
 		}
-
-#ifdef __ANDROID__
-		// AHardwareBuffer sharing, for PS3K remote play: captured frames go to the video encoder
-		// without a copy through the CPU (VKPresent.cpp).
-		//
-		// An earlier request for it violated VUID-vkCreateDevice-ppEnabledExtensionNames-01387:
-		// VK_EXT_queue_family_foreign, one of its dependencies, was never promoted to core and was
-		// not requested with it. Drivers did not enforce the VUID, so the only symptom was a
-		// validation-layer error. It is requested alongside now, and external_memory_ahb is only
-		// true when the device offers both.
-		if (pgpu->optional_features_support.external_memory_ahb)
-		{
-			requested_extensions.push_back(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
-			requested_extensions.push_back(VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
-		}
-
-#endif
 
 		if (pgpu->optional_features_support.external_memory_host)
 		{

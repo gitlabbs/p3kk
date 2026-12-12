@@ -992,18 +992,6 @@ namespace rsx
 					RSX_PROF_SCOPE(idle_fifo);
 
 #if defined(ARCH_ARM64)
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-					// A WFE park counts as running, so iOS keeps this thread on a fast core, and a sleep gives the core back
-					constexpr u64 default_wfe_window_us = 30;
-					constexpr std::chrono::microseconds block_sleep{50};
-
-					if (s_fifo_idle_spins >= 8 && get_system_time() - performance_counters.FIFO_idle_timestamp >= default_wfe_window_us)
-					{
-						std::this_thread::sleep_for(block_sleep);
-						return;
-					}
-
-#endif
 					if (s_fifo_idle_spins < 8)
 					{
 						s_fifo_idle_spins++;
