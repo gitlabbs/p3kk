@@ -80,6 +80,20 @@ object AutoPrepare {
         return s == EmuState.RUNNING || s == EmuState.PAUSED
     }
 
+    /** Не запускаем службу, если она тут же встала бы на паузу: перегрев или низкий заряд без зарядки. */
+    private fun deviceBusy(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val thermal = if (android.os.Build.VERSION.SDK_INT >= 29) pm?.currentThermalStatus ?: 0 else 0
+        if (thermal >= android.os.PowerManager.THERMAL_STATUS_SEVERE) return true
+        val intent = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val status = intent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING || status == android.os.BatteryManager.BATTERY_STATUS_FULL
+        val pct = if (level >= 0 && scale > 0) level * 100 / scale else -1
+        return pct in 0..14 && !charging
+    }
+
     private suspend fun runQueue(context: Context) {
         if (!enabled(context)) return
         val prefs = prefs(context)
@@ -90,7 +104,7 @@ object AutoPrepare {
             if (serial in failedThisRun) continue
 
             // Ждём, пока можно: ни другой подготовки, ни запущенной игры.
-            while (BackgroundCompile.active.value != null || gameRunning()) {
+            while (BackgroundCompile.active.value != null || gameRunning() || deviceBusy(context)) {
                 delay(10_000)
                 if (!enabled(context)) return
             }
