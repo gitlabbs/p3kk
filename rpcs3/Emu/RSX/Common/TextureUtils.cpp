@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Emu/frame_stats.hpp"
 #include "Emu/Memory/vm.h"
 #include "TextureUtils.h"
 #include "../RSXThread.h"
@@ -504,6 +505,7 @@ struct copy_decoded_bc1_block
 {
 	static void copy_mipmap_level(std::span<u32> dst, std::span<const u64> src, u16 width_in_block, u32 row_count, u16 depth, u32 dst_pitch_in_block, u32 src_pitch_in_block)
 	{
+		frame_stats::dxt_scope stats(static_cast<u64>(width_in_block) * row_count * depth);
 		u32 src_offset = 0, dst_offset = 0, destinationPitch = dst_pitch_in_block * 4;
 		for (u32 row = 0; row < row_count * depth; row++)
 		{
@@ -524,6 +526,7 @@ struct copy_decoded_bc2_block
 {
 	static void copy_mipmap_level(std::span<u32> dst, std::span<const x128> src, u16 width_in_block, u32 row_count, u16 depth, u32 dst_pitch_in_block, u32 src_pitch_in_block)
 	{
+		frame_stats::dxt_scope stats(static_cast<u64>(width_in_block) * row_count * depth);
 		u32 src_offset = 0, dst_offset = 0, destinationPitch = dst_pitch_in_block * 4;
 		for (u32 row = 0; row < row_count * depth; row++)
 		{
@@ -544,6 +547,7 @@ struct copy_decoded_bc3_block
 {
 	static void copy_mipmap_level(std::span<u32> dst, std::span<const x128> src, u16 width_in_block, u32 row_count, u16 depth, u32 dst_pitch_in_block, u32 src_pitch_in_block)
 	{
+		frame_stats::dxt_scope stats(static_cast<u64>(width_in_block) * row_count * depth);
 		u32 src_offset = 0, dst_offset = 0, destinationPitch = dst_pitch_in_block * 4;
 		for (u32 row = 0; row < row_count * depth; row++)
 		{

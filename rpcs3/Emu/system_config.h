@@ -199,6 +199,10 @@ struct cfg_root : cfg::node
 		cfg::_bool strict_texture_flushing{ this, "Strict Texture Flushing", false };
 		cfg::_bool multithreaded_rsx{ this, "Multithreaded RSX", false };
 		cfg::_bool relaxed_zcull_sync{ this, "Relaxed ZCULL Sync", false };
+		// PS3K experiment: keep native float16 shader types on Samsung Xclipse, which the mobile
+		// blanket in vkutils/device.cpp turns off (it was written for old Adreno compilers).
+		// Off by default; read when the device is created, so it applies from the next boot.
+		cfg::_bool xclipse_native_fp16{ this, "Xclipse Native FP16", false };
 		// Splits RSX thread time into exclusive buckets and reports them to the log every
 		// 300 frames. Dynamic, so it can be turned on mid-session to catch a slowdown that
 		// only appears after a while. See Emu/RSX/rsx_profiler.h.

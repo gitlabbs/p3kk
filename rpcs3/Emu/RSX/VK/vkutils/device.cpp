@@ -497,7 +497,16 @@ namespace vk
 			fp16_vendor == driver_vendor::TURNIP ||
 			(fp16_vendor == driver_vendor::ADRENO && props.driverVersion >= s_adreno_fp16_min_driver);
 
-		if (!adreno_fp16_ok && is_MOBILE(get_driver_vendor()) && shader_types_support.allow_float16)
+		// PS3K experiment, off unless the setting is on: Xclipse is RDNA-derived and its compiler was
+		// never tested with native float16, so it was swept up with the old Adreno ones.
+		const bool xclipse_fp16_ok = fp16_vendor == driver_vendor::XCLIPSE && g_cfg.video.xclipse_native_fp16;
+
+		if (xclipse_fp16_ok && shader_types_support.allow_float16)
+		{
+			rsx_log.warning("Xclipse: native float16 shader types kept ON (experiment, 'Xclipse Native FP16').");
+		}
+
+		if (!adreno_fp16_ok && !xclipse_fp16_ok && is_MOBILE(get_driver_vendor()) && shader_types_support.allow_float16)
 		{
 			// Adreno advertises shaderFloat16, but its shader compiler rejects the
 			// SPIR-V RPCS3 generates with native float16_t in it -- every game
@@ -1806,6 +1815,46 @@ namespace vk
 		}
 #endif
 	}
+
+#ifndef __APPLE__
+	void render_device::flush_pipeline_cache_periodic(std::chrono::steady_clock::duration min_interval) const
+	{
+		if (m_pipeline_cache == VK_NULL_HANDLE)
+		{
+			return;
+		}
+
+		const auto now = std::chrono::steady_clock::now();
+
+		if (m_pipeline_cache_periodic_time == std::chrono::steady_clock::time_point{})
+		{
+			m_pipeline_cache_periodic_time = now;
+			return;
+		}
+
+		if (now - m_pipeline_cache_periodic_time < min_interval)
+		{
+			return;
+		}
+
+		m_pipeline_cache_periodic_time = now;
+
+		const usz before = m_pipeline_cache_saved_size;
+		save_pipeline_cache();
+
+		// The file was written whole (temp file, sync, rename) and carries a checksum, so it is a
+		// good snapshot even if the process is killed later. Without this the "unclean run"
+		// marker would throw the snapshot away on the next start and the minute-by-minute
+		// writes would be worth nothing after a kill.
+		if (m_pipeline_cache_saved_size != before)
+		{
+			if (const std::string path = get_pipeline_cache_path(); !path.empty())
+			{
+				fs::remove_file(path + ".loading");
+			}
+		}
+	}
+#endif
 
 	void render_device::save_and_destroy_pipeline_cache()
 	{

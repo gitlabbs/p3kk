@@ -2076,6 +2076,9 @@ void VKGSRender::post_present()
 #ifdef __APPLE__
 	// Write the driver pipeline cache back during play, at most once a minute
 	m_device->save_pipeline_cache(std::chrono::seconds(60));
+#else
+	// PS3K: the same during play on Android, so a kill from the background keeps what was compiled.
+	m_device->flush_pipeline_cache_periodic(std::chrono::seconds(90));
 #endif
 }
 

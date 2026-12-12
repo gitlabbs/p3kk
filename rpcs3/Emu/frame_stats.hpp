@@ -3,6 +3,7 @@
 #include "util/types.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -23,6 +24,46 @@ namespace frame_stats
 	inline std::mutex g_mutex;
 	inline std::vector<float> g_ms;
 	inline std::chrono::steady_clock::time_point g_last{};
+
+	// DXT/BC textures decoded on the CPU because the GPU has no BC support (Xclipse): how much,
+	// and how long the RSX thread spent on it. Updated by the decoders, read by the sensor.
+	inline std::atomic<u64> g_dxt_levels{0};
+	inline std::atomic<u64> g_dxt_texels{0};
+	inline std::atomic<u64> g_dxt_ns{0};
+
+	struct dxt_scope
+	{
+		std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+		u64 texels;
+
+		explicit dxt_scope(u64 blocks) : texels(blocks * 16) {}
+
+		~dxt_scope()
+		{
+			g_dxt_ns += static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
+			g_dxt_texels += texels;
+			g_dxt_levels++;
+		}
+	};
+
+	// "DXT decoded on CPU: 41 levels, 3.2 Mtexels, 52.4 ms (1.0% of 5.0 s)"; empty when nothing was decoded.
+	inline std::string summarize_dxt(double seconds)
+	{
+		const u64 levels = g_dxt_levels.exchange(0);
+		const u64 texels = g_dxt_texels.exchange(0);
+		const u64 ns = g_dxt_ns.exchange(0);
+
+		if (!levels || seconds <= 0.0)
+		{
+			return {};
+		}
+
+		char buf[160];
+		std::snprintf(buf, sizeof(buf), "DXT decoded on CPU: %llu levels, %.2f Mtexels, %.1f ms (%.1f%% of %.1f s)",
+			static_cast<unsigned long long>(levels), static_cast<double>(texels) / 1e6, static_cast<double>(ns) / 1e6,
+			static_cast<double>(ns) / 1e9 / seconds * 100.0, seconds);
+		return buf;
+	}
 
 	inline void on_frame()
 	{

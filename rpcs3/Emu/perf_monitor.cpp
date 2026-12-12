@@ -621,6 +621,11 @@ void perf_monitor::operator()()
 						{
 							perf_log.notice("%s", frames);
 						}
+
+						if (const std::string dxt = frame_stats::summarize_dxt(static_cast<double>(now - last_frames_report) / 1e6); !dxt.empty())
+						{
+							perf_log.notice("%s", dxt);
+						}
 					}
 					else
 					{

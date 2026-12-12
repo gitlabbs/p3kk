@@ -302,6 +302,14 @@ object ConfigDatabase {
         "NPUB30828" to "Core:\n  SPU Block Size: Mega\n",
         "NPEB01054" to "Core:\n  SPU Block Size: Mega\n",
 
+        // PS3K diagnostic batch (2026-12-12): DOA5 Last Round writes the RSX profiler report to the
+        // core log (what the RSX thread does with its time). Instrumentation only: remove once the
+        // menu slowdown is understood.
+        "NPEB02203" to "Video:\n  RSX Profiler: true\n",
+        // Same batch: native float16 on Xclipse, tried on Sonic only. A black screen with sound
+        // means the driver compiler rejects it ("Xclipse: native float16 ... kept ON" in the log).
+        "NPUB30442" to "Video:\n  Xclipse Native FP16: true\n",
+
         // Final Fantasy XIII: SPU Block Size Mega and Stub PPU Traps 20.
         //
         // Mega: see Naughty Bear above. Stub PPU Traps N makes a PPU trap skip N instructions and

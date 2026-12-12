@@ -5,8 +5,8 @@
 #include "pipeline_binding_table.h"
 #include "memory.h"
 
-#ifdef __APPLE__
 #include <chrono>
+#ifdef __APPLE__
 #include <mutex>
 #endif
 #include <util/atomic.hpp>
@@ -217,6 +217,7 @@ namespace vk
 		void load_pipeline_cache();
 #ifndef __APPLE__
 		void save_pipeline_cache() const;
+		mutable std::chrono::steady_clock::time_point m_pipeline_cache_periodic_time{};
 #endif
 		void save_and_destroy_pipeline_cache();
 
@@ -266,6 +267,10 @@ namespace vk
 		// cache is otherwise only written when the device is destroyed, which an Android
 		// process killed from the background never reaches. RSX thread only.
 		void flush_pipeline_cache() const { save_pipeline_cache(); }
+#ifndef __APPLE__
+		// PS3K: the same write during play, at most once per min_interval. RSX thread only.
+		void flush_pipeline_cache_periodic(std::chrono::steady_clock::duration min_interval) const;
+#endif
 
 		const gpu_shader_types_support& get_shader_types_support() const { return pgpu->shader_types_support; }
 		const custom_border_color_features& get_custom_border_color_support() const { return pgpu->custom_border_color_support; }
