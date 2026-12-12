@@ -302,10 +302,14 @@ object ConfigDatabase {
         "NPUB30828" to "Core:\n  SPU Block Size: Mega\n",
         "NPEB01054" to "Core:\n  SPU Block Size: Mega\n",
 
-        // PS3K diagnostic batch (2026-12-12): DOA5 Last Round writes the RSX profiler report to the
-        // core log (what the RSX thread does with its time). Instrumentation only: remove once the
-        // menu slowdown is understood.
-        "NPEB02203" to "Video:\n  RSX Profiler: true\n",
+        // DOA5 Last Round (2026-12-12 log): in the heavy phase the RSX thread idles 60% of the time
+        // (FIFO empty) and the PPU waits ~550 ms per second on the global writer lock, taken ~125k
+        // times a second by SPURS kernel PUTLLC stores (SPU pc 0x00ad4, 0x07f78, 0x04708). With
+        // Accurate SPU Reservations off, a store that changes one 16-byte chunk commits with a
+        // range lock and a 16-byte compare-and-swap instead (RPCS3 PR #19568). An A/B: if the game
+        // shows broken physics or hangs, delete this line. (RSX Profiler was on for the first log
+        // and is now off: it is costly and the report was collected.)
+        "NPEB02203" to "Core:\n  Accurate SPU Reservations: false\n",
         // Same batch: native float16 on Xclipse, tried on Sonic only. A black screen with sound
         // means the driver compiler rejects it ("Xclipse: native float16 ... kept ON" in the log).
         "NPUB30442" to "Video:\n  Xclipse Native FP16: true\n",
