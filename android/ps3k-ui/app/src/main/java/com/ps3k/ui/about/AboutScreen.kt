@@ -35,7 +35,7 @@ import com.ps3k.ui.common.ArmsTopBar
 import com.ps3k.ui.common.GlassPanel
 import com.ps3k.ui.common.RoundAction
 
-private const val RepositoryUrl = "https://github.com/p3skaa/ps3k"
+private const val RepositoryUrl = "https://github.com/gitlabbs/p3kk"
 private const val Rpcs3RepositoryUrl = "https://github.com/RPCS3/rpcs3"
 
 @Composable
@@ -112,7 +112,7 @@ fun AboutScreen(
                     if (compact) {
                         ProjectCard(
                             title = str("about.repository.title"),
-                            repository = "PS3K/PS3K",
+                            repository = "gitlabbs/p3kk",
                             description = str("about.repository.description"),
                             glyph = "⌘",
                             onOpen = { uriHandler.openUri(RepositoryUrl) },
@@ -129,7 +129,7 @@ fun AboutScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ProjectCard(
                                 title = str("about.repository.title"),
-                                repository = "PS3K/PS3K",
+                                repository = "gitlabbs/p3kk",
                                 description = str("about.repository.description"),
                                 glyph = "⌘",
                                 modifier = Modifier.weight(1f),

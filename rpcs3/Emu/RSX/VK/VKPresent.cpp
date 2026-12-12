@@ -798,6 +798,19 @@ bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 	}
 
 	m_p3fg_prev_w = 1; // кольцо создаётся при первом кадре; при выключении освобождается выше
+
+	// Пауза, меню, загрузка, провал частоты: между кадрами больше 100 мс интерполировать нечего
+	// (движение за такой промежуток не оценить, а показ «середины» выглядел бы рывком назад).
+	{
+		static std::chrono::steady_clock::time_point s_last_flip{};
+		const auto now = std::chrono::steady_clock::now();
+		if (s_last_flip.time_since_epoch().count() != 0 && now - s_last_flip > std::chrono::milliseconds(100))
+		{
+			vk::P3FG::reset();
+		}
+
+		s_last_flip = now;
+	}
 	m_p3fg_phase = p3fg_phase::probe;
 	m_p3fg_source = nullptr;
 	m_p3fg_output = nullptr;
