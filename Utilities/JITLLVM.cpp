@@ -1686,7 +1686,15 @@ jit_compiler::jit_compiler(const std::unordered_map<std::string, u64>& _link, st
 
 		if (!s_target_logged.exchange(true))
 		{
-			jit_log.notice("LLVM JIT target: cpu=%s, attributes=[%s]", m_cpu, fmt::merge(attributes, ","));
+			std::string joined;
+
+			for (const auto& a : attributes)
+			{
+				joined += joined.empty() ? "" : ",";
+				joined += a;
+			}
+
+			jit_log.notice("LLVM JIT target: cpu=%s, attributes=[%s]", m_cpu, joined);
 		}
 
 		m_engine.reset(llvm::EngineBuilder(std::move(null_mod))
