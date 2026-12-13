@@ -25,7 +25,9 @@ class P3lsHandlers(private val now: () -> Long = { System.currentTimeMillis() },
                 b.put(P3lsProtocol.Err.NoError.toByte()); b.putLong(now() * 1000L)
                 b.array()
             }
-            P3lsProtocol.Cmd.SetPresence -> P3lsProtocol.errorBody(P3lsProtocol.Err.NoError)
+            // ResetState: the core does ensure(reply[0] == NoError) on it, so refusing it would abort the emulator.
+            P3lsProtocol.Cmd.SetPresence, P3lsProtocol.Cmd.ResetState,
+            P3lsProtocol.Cmd.UnlockTrophy, P3lsProtocol.Cmd.DeleteTrophies -> P3lsProtocol.errorBody(P3lsProtocol.Err.NoError)
             // No trophies on the "server": an empty list tells the core to keep its own.
             P3lsProtocol.Cmd.SyncTrophies ->
                 ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN).put(P3lsProtocol.Err.NoError.toByte()).putInt(0).array()

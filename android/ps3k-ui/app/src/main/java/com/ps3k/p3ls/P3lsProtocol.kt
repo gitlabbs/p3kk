@@ -34,12 +34,15 @@ object P3lsProtocol {
     object Cmd {
         const val Login = 0
         const val Terminate = 1
+        const val ResetState = 7
         const val GetServerList = 12
         const val GetWorldList = 13
         const val RequestTicket = 28
         const val GetNetworkTime = 37
         const val SetPresence = 51
+        const val UnlockTrophy = 63
         const val SyncTrophies = 64
+        const val DeleteTrophies = 65
         const val GetTss = 66
     }
 

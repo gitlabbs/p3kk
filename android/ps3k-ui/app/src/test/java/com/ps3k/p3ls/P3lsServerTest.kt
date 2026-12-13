@@ -81,5 +81,8 @@ class P3lsServerTest {
         assertNull(h.handle(P3lsProtocol.Packet(1, P3lsProtocol.Cmd.Login, 1, ByteArray(0))))
         val sync = h.handle(P3lsProtocol.Packet(0, P3lsProtocol.Cmd.SyncTrophies, 1, ByteArray(0)))!!
         assertEquals(5, sync.size)
+        // The core asserts NoError on ResetState; anything else aborts the emulator.
+        for (c in listOf(P3lsProtocol.Cmd.ResetState, P3lsProtocol.Cmd.UnlockTrophy, P3lsProtocol.Cmd.DeleteTrophies, P3lsProtocol.Cmd.SetPresence))
+            assertEquals(P3lsProtocol.Err.NoError, h.handle(P3lsProtocol.Packet(0, c, 1, ByteArray(0)))!![0].toInt())
     }
 }

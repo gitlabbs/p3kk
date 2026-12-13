@@ -22,3 +22,6 @@
 ### Находка 2026-12-13 (сборка 1a0345a)
 
 Сервер поднимался (`P3LS: listening on 127.0.0.1:…`), `rpcn.yml` писался, но в журнале ядра `PSN status: Simulated`: `Rpcs3Settings.setPsnStatus` сводил 2 (RPCN) к 1, пока `Ps3kFeatures.RPCN` выключена. Исправлено: 2 пропускается, когда запущен P3LS (`P3ls.port >= 0`). Игра по-прежнему видела только «Simulated» и поэтому писала «не вошли в PSN».
+
+## Сверка с клиентом ядра (2026-12-13)
+Заголовок пакета (15 байт, little-endian), ServerInfo (версия 34), формат ответа Login и список команд совпали с `rpcn_client.cpp`. Найдено и исправлено: `ResetState` (7) отвечал `Unsupported`, а ядро делает `ensure(data[0]==NoError)`, то есть это абортило бы эмулятор; теперь `ResetState`, `UnlockTrophy`, `DeleteTrophies` отвечают `NoError`. Не проверено на устройстве и тестами (JVM-тесты в CI не запускаются).
