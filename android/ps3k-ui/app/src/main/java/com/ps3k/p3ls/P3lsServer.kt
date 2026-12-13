@@ -14,7 +14,7 @@ import javax.net.ssl.SSLServerSocket
  * class runs on a plain JVM in tests and on Android with a generated certificate. Nothing starts
  * until [start], and nothing outside the device can reach it: the socket is bound to 127.0.0.1.
  */
-class P3lsServer(private val tls: SSLContext, private val log: (String) -> Unit = {}) {
+class P3lsServer(private val tls: SSLContext, private val tus: P3lsTus = P3lsTus(null), private val log: (String) -> Unit = {}) {
     @Volatile private var server: ServerSocket? = null
     private val clients = CopyOnWriteArrayList<Socket>()
 
@@ -54,7 +54,7 @@ class P3lsServer(private val tls: SSLContext, private val log: (String) -> Unit 
             c.soTimeout = 0
             val input = c.getInputStream()
             val out = c.getOutputStream()
-            val handlers = P3lsHandlers()
+            val handlers = P3lsHandlers(tus = tus)
             out.write(P3lsProtocol.serverInfo()); out.flush()
             while (true) {
                 val p = P3lsProtocol.read(input) ?: break

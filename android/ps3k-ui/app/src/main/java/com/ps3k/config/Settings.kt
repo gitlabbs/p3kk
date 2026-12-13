@@ -1196,7 +1196,7 @@ data class Settings(
         // The Network tab is gone: the guest is always online (some system apps need it) and PSN is simulated.
         put("PS3/Net", "Internet enabled", "enum", "true")
         // Simulated; RPCN (2) only when Ps3kFeatures.RPCN is on (it is off).
-        put("PS3/Net", "PSN status", "enum", (if (com.ps3k.config.Ps3kFeatures.RPCN && ps3.psnStatus == 2) 2 else 1).toString())
+        put("PS3/Net", "PSN status", "enum", (if (com.ps3k.p3ls.P3ls.prepareForGame() || (com.ps3k.config.Ps3kFeatures.RPCN && ps3.psnStatus == 2)) 2 else 1).toString())
         put("PS3/Net", "UPNP Enabled", "bool", ps3.upnpEnabled.toString())
         put("PS3/Net", "IP address", "string", ps3.ipAddress)
         put("PS3/Net", "Bind address", "string", ps3.bindAddress)

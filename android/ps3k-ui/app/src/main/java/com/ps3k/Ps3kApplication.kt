@@ -35,6 +35,7 @@ class Ps3kApplication : Application(), ImageLoaderFactory {
 		com.ps3k.log.Ps3kLog.init(this)
 		com.ps3k.extensions.ExtensionManager.init(this)
 		com.ps3k.AutoPrepare.start(this)
+		com.ps3k.p3ls.P3ls.init(this)
 	}
 
 	companion object {
