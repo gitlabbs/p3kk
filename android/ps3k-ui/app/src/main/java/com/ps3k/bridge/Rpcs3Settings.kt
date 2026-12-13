@@ -600,7 +600,8 @@ object Rpcs3Settings {
 
     fun setPsnStatus(state: Int) {
         // RPCN is switched off by one constant (Ps3kFeatures.RPCN): asking for it gives Simulated.
-        val allowed = if (!com.ps3k.config.Ps3kFeatures.RPCN && state == 2) 1 else state
+        // Исключение: локальный сервер P3LS уже запущен и rpcn.yml указывает на него.
+        val allowed = if (!com.ps3k.config.Ps3kFeatures.RPCN && state == 2 && com.ps3k.p3ls.P3ls.port < 0) 1 else state
         setEnum("Net@@PSN status", PSN_STATES.getOrElse(allowed) { PSN_STATES[0] })
     }
 
