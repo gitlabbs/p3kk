@@ -42,8 +42,6 @@ object BackgroundCompile {
 
     val active = mutableStateOf<String?>(null)
 
-    /** Вызывается по окончании подготовки без запуска игры: (путь к EBOOT, успешно ли). Ставит [AutoPrepare]. */
-    @Volatile var finishedHook: ((String, Boolean) -> Unit)? = null
 
     /** Путь к EBOOT.BIN установленной игры во внутреннем хранилище; null для образа или content://. */
     fun ebootFor(game: GameInfo): String? {
@@ -167,7 +165,7 @@ class CompileService : Service() {
         } finally {
             runCatching { PS3K.instance.setCompileWorkers(0, false) }
             BackgroundCompile.active.value = null
-            runCatching { BackgroundCompile.finishedHook?.invoke(eboot, succeeded) }
+            if (succeeded) runCatching { PrepareMarks.markDone(applicationContext, eboot) }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }

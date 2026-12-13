@@ -113,14 +113,9 @@ fun HomeScreen(
                                 actionGame = null
                                 com.ps3k.CompileService.startCompileOnly(context, g.displayTitle(EnglishTitles.enabled.value), eboot)
                             },
-                        ) { Text(if (busy) "Уже готовится другая игра" else "Подготовить игру") }
-                        var auto by remember { mutableStateOf(com.ps3k.AutoPrepare.enabled(context)) }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.Switch(
-                                checked = auto,
-                                onCheckedChange = { auto = it; com.ps3k.AutoPrepare.setEnabled(context, it) },
-                            )
-                            Text("  Готовить новые игры сам после установки", fontSize = 13.sp)
+                        ) {
+                            val done = !busy && com.ps3k.PrepareMarks.isDone(context, eboot)
+                            Text(if (busy) "Уже готовится другая игра" else if (done) "Игра подготовлена · подготовить заново" else "Подготовить игру")
                         }
                         var p3ls by remember { mutableStateOf(com.ps3k.p3ls.P3ls.enabled(context)) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
