@@ -107,7 +107,8 @@ fun HomeScreen(
                     val eboot = remember(g) { com.ps3k.BackgroundCompile.ebootFor(g) }
                     if (eboot != null) {
                         val busy = com.ps3k.BackgroundCompile.active.value != null
-                        androidx.compose.material3.TextButton(
+                        androidx.compose.material3.OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = !busy,
                             onClick = {
                                 actionGame = null

@@ -10685,7 +10685,9 @@ spu_program spu_recompiler_base::analyse(const be_t<u32>* ls, u32 entry_point, s
 		// Whether a gated pattern may run in the title being compiled; ungated ones run everywhere.
 		const auto pattern_allowed_in_title = [&](std::string_view h, std::string_view title) -> bool
 		{
-			if (h == "620oYSe8uQqq9eTkhWfMqoEXX0us"sv) return title == "BLUS30736"sv; // Soulcalibur V
+			// Soulcalibur V; DOA5 (NPEB02203) is an A/B experiment: the same SPURS kernel loop (0x00a54 -> 0x00ad4, byte 9 of the
+			// workload line) was the biggest barrier source in the 2026-12-13 log. Revert this title if the picture breaks or hangs.
+			if (h == "620oYSe8uQqq9eTkhWfMqoEXX0us"sv) return title == "BLUS30736"sv || title == "NPEB02203"sv;
 			if (is_skyrim_pattern(h)) return std::find(std::begin(s_skyrim_titles), std::end(s_skyrim_titles), title) != std::end(s_skyrim_titles);
 			return true;
 		};
