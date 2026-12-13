@@ -1680,6 +1680,15 @@ jit_compiler::jit_compiler(const std::unordered_map<std::string, u64>& _link, st
 #endif
 
 	{
+		// Once per process: which target the generated PPU/SPU code is built for. On Exynos 2200 the
+		// expected line is cpu=cortex-x2 with +dotprod,+i8mm and -sve,-sve2 (the kernel hides SVE).
+		static std::atomic<bool> s_target_logged{false};
+
+		if (!s_target_logged.exchange(true))
+		{
+			jit_log.notice("LLVM JIT target: cpu=%s, attributes=[%s]", m_cpu, fmt::merge(attributes, ","));
+		}
+
 		m_engine.reset(llvm::EngineBuilder(std::move(null_mod))
 			.setErrorStr(&result)
 			.setEngineKind(llvm::EngineKind::JIT)
