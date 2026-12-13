@@ -37,7 +37,6 @@
 #include "Emu/RSX/Overlays/overlay_utils.h"
 #include "Emu/RSX/RSXThread.h"
 #include "Emu/RSX/rsx_frame_dump.h"
-#include "Emu/RSX/GL/GLGSRender.h"
 #include "Emu/RSX/VK/VKGSRender.h"
 #include "Emu/RSX/Core/RSXRendererFactory.h"
 #include "Emu/savestate_utils.hpp"
@@ -615,77 +614,11 @@ struct GraphicsFrame : GSFrameBase {
   void show() override {}
   void toggle_fullscreen() override {}
 
-  // The Vulkan backend never touches these - it takes handle() and builds its
-  // own surface and swapchain. The OpenGL backend does the opposite: it expects
-  // the frame to own the context entirely (GLGSRender::on_init_thread calls
-  // make_context, then set_current, and GLPresent calls flip). So all four are
-  // real on the GL path and inert on the VK one.
-  //
-  // Sharing matters here. GLGSRender asks for one extra context per async
-  // shader-compiler thread and every one of them has to share objects with the
-  // primary, so the first context created is remembered and handed to
-  // gl::es::create_context as the share group for all the rest.
-  mutable void *primaryGlContext = nullptr;
-
-  // RSX_GLES is a COMPILE-time flag: it says this build contains the GL backend,
-  // not that the GL backend is the one running. Gating on it alone made every
-  // hook below fire on Vulkan boots too, because GSRender::on_init_thread calls
-  // make_context()/set_current() for whichever renderer is active.
-  //
-  // That was not harmless. set_current() runs eglCreateWindowSurface on the same
-  // ANativeWindow the Vulkan swapchain already owns, and a native window can only
-  // be connected to one consumer at a time -- so every Vulkan boot logged a fatal
-  // "eglCreateWindowSurface failed (0x3003)" (EGL_BAD_ALLOC) and left a stray GLES
-  // context behind.
-  static bool usingGlRenderer() {
-    return g_cfg.video.renderer == video_renderer::opengl;
-  }
-
-  void delete_context(draw_context_t ctx) override {
-#ifdef RSX_GLES
-    // By the context, not the setting. A swap from GL to Vulkan changes the setting before the
-    // GL backend tears down, and skipping this left its EGL surface connected to the window, where
-    // Vulkan cannot attach a swapchain. On a Vulkan boot ctx is null: make_context never made one.
-    if (!ctx) {
-      return;
-    }
-
-    if (ctx == primaryGlContext) {
-      primaryGlContext = nullptr;
-    }
-
-    gl::es::destroy_context(ctx);
-#endif
-  }
-
-  draw_context_t make_context() override {
-#ifdef RSX_GLES
-    if (!usingGlRenderer()) {
-      return nullptr;
-    }
-
-    void *ctx = gl::es::create_context(getNativeWindow(), primaryGlContext);
-    if (ctx != nullptr && primaryGlContext == nullptr) {
-      primaryGlContext = ctx;
-    }
-
-    return ctx;
-#else
-    return nullptr;
-#endif
-  }
-
-  void set_current(draw_context_t ctx) override {
-#ifdef RSX_GLES
-    if (!usingGlRenderer()) {
-      return;
-    }
-
-    // The window only for the primary context, which the render thread presents with. The others
-    // belong to shader-compiler threads, and a window surface cannot be current on two threads.
-    gl::es::make_current(ctx, ctx == primaryGlContext ? getNativeWindow() : nullptr);
-#endif
-  }
+  // PS3K: the OpenGL backend is gone. Vulkan takes handle() and builds its own
+  // surface and swapchain, so the context hooks have nothing to do.
+  void delete_context(draw_context_t) override {}
+  draw_context_t make_context() override { return nullptr; }
+  void set_current(draw_context_t) override {}
 
   void flip(draw_context_t ctx, bool skip_frame = false) override {
     // Count frames here, because nothing else does.
@@ -722,23 +655,6 @@ struct GraphicsFrame : GSFrameBase {
         m_frames_since_log = 0;
       }
     }
-
-#ifdef RSX_GLES
-    if (!usingGlRenderer()) {
-      return;
-    }
-
-    // Android replaces the window under a running game (rotation, a trip to the background). The
-    // surface follows it here, at the flip, the way the Vulkan backend rebuilds its swapchain.
-    // A null ctx is the shader-loading dialog's flip, which presents with whatever is current.
-    if (ctx && !gl::es::present_window(ctx, getNativeWindow(), display_epoch())) {
-      return;
-    }
-
-    if (!skip_frame) {
-      gl::es::swap_buffers();
-    }
-#endif
   }
 
 private:
@@ -2774,9 +2690,6 @@ static void setupCallbacks() {
       // the switch and we do not have to re-list every handler it gains.
       .init_gs_render =
           [](utils::serial *ar) {
-            // PS3K: the GL backend targets OpenGL ES 3.2 (see
-            // Emu/RSX/GL/OpenGL_ES.hpp). It is also the only path that can run on
-            // ANGLE, which is why it exists on a Vulkan-capable platform at all.
             rsx::create_render_thread(ar);
           },
       .get_audio =
@@ -4704,7 +4617,6 @@ extern "C" bool _ps3k_initialize(std::string_view rootDir,
   // so it has to be a real name rather than left blank.
   Emu.SetSupportedRenderers({
       video_renderer::null,
-      video_renderer::opengl,
       video_renderer::vulkan,
   });
   Emu.SetDefaultRenderer(video_renderer::vulkan);

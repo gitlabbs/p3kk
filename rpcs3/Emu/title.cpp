@@ -6,7 +6,6 @@
 #include "Emu/system_config.h"
 
 #if !(defined(__ANDROID__) || defined(__APPLE__))
-#include "Emu/RSX/GL/glutils/capabilities.h"
 #endif
 
 namespace rpcs3
@@ -84,11 +83,7 @@ namespace rpcs3
 						title_string += "null";
 						break;
 					case video_renderer::opengl:
-#if !(defined(__ANDROID__) || defined(__APPLE__))
-						title_string += gl::get_device_name();
-#else
 						title_string += "OpenGL GPU";
-#endif
 						break;
 					case video_renderer::vulkan:
 						title_string += title_data.vulkan_adapter;

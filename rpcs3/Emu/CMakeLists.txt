@@ -636,53 +636,6 @@ target_sources(rpcs3_emu PRIVATE
     RSX/Utils/rsx_utils.cpp
 )
 
-if(NOT APPLE)
-    target_sources(rpcs3_emu PRIVATE
-        RSX/GL/GLCommonDecompiler.cpp
-        RSX/GL/GLCompute.cpp
-        RSX/GL/GLDMA.cpp
-        RSX/GL/GLDraw.cpp
-        RSX/GL/GLFragmentProgram.cpp
-        RSX/GL/GLFrameDump.cpp
-        RSX/GL/GLGSRender.cpp
-        RSX/GL/GLHelpers.cpp
-        RSX/GL/GLOverlays.cpp
-        RSX/GL/GLPipelineCompiler.cpp
-        RSX/GL/GLPresent.cpp
-        RSX/GL/GLRenderTargets.cpp
-        RSX/GL/GLResolveHelper.cpp
-        RSX/GL/GLShaderInterpreter.cpp
-        RSX/GL/GLTexture.cpp
-        RSX/GL/GLTextureCache.cpp
-        RSX/GL/glutils/blitter.cpp
-        RSX/GL/glutils/buffer_object.cpp
-        RSX/GL/glutils/capabilities.cpp
-        RSX/GL/glutils/common.cpp
-        RSX/GL/glutils/ex.cpp
-        RSX/GL/glutils/fbo.cpp
-        RSX/GL/glutils/image.cpp
-        RSX/GL/glutils/program.cpp
-        RSX/GL/glutils/ring_buffer.cpp
-        RSX/GL/glutils/sampler.cpp
-        RSX/GL/GLVertexBuffers.cpp
-        RSX/GL/GLVertexProgram.cpp
-        RSX/GL/OpenGL.cpp
-        RSX/GL/upscalers/fsr1/fsr_pass.cpp
-    )
-
-    # PS3K: the OpenGL ES 3.2 target. OpenGL_ES.cpp is the entry-point table,
-    # the desktop-GL compatibility layer and the EGL/ANGLE loader; GLSLES.cpp
-    # retargets the generated GLSL. Both are Android-only and self-disable via
-    # RSX_GLES, so listing them unconditionally would still be inert - they are
-    # guarded here anyway so a desktop build never even parses them.
-    if(ANDROID)
-        target_sources(rpcs3_emu PRIVATE
-            RSX/GL/OpenGL_ES.cpp
-            RSX/GL/GLSLES.cpp
-        )
-    endif()
-endif()
-
 if(TARGET 3rdparty_vulkan)
     target_sources(rpcs3_emu PRIVATE
         RSX/VK/upscalers/fsr1/fsr_pass.cpp

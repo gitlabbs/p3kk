@@ -162,14 +162,6 @@ if (NOT ANDROID AND NOT APPLE)
 	else()
 		target_link_libraries(3rdparty_opengl INTERFACE OpenGL::GL OpenGL::GLU OpenGL::GLX)
 	endif()
-elseif (ANDROID)
-	# PS3K: Android has OpenGL, it just spells it OpenGL ES 3.2. The headers come
-	# from the NDK sysroot, so nothing needs to be found or added to the include
-	# path. Nothing is LINKED either, on purpose: rpcs3/Emu/RSX/GL/OpenGL_ES.cpp
-	# dlopen()s libEGL/libGLESv2 and resolves every entry point by hand, because a
-	# NEEDED dependency on libGLESv2.so would bind to the system driver forever and
-	# make ANGLE impossible. libdl comes with the NDK by default.
-	add_library(3rdparty_opengl INTERFACE)
 else()
 	add_library(3rdparty_opengl INTERFACE)
 	target_compile_definitions(3rdparty_opengl INTERFACE WITHOUT_OPENGL=1)
