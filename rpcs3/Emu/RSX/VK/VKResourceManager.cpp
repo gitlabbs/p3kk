@@ -3,10 +3,6 @@
 #include "VKGSRender.h"
 #include "VKCommandStream.h"
 #include "Emu/RSX/rsx_profiler.h"
-#ifdef __APPLE__
-// Included directly: an undefined TARGET_OS_IPHONE would silently read as 0 below.
-#include <TargetConditionals.h>
-#endif
 
 namespace vk
 {

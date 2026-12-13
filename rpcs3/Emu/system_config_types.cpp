@@ -1,7 +1,4 @@
 #include "stdafx.h"
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 #include "system_config_types.h"
 
 template <>

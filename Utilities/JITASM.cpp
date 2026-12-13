@@ -368,9 +368,6 @@ void jit_runtime::initialize()
 
 void jit_runtime::finalize() noexcept
 {
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	pthread_jit_write_protect_np(false);
-#endif
 	// Reset JIT memory
 #ifdef CAN_OVERCOMMIT
 	utils::memory_reset(get_jit_memory(), 0x80000000, true);
@@ -401,9 +398,6 @@ void jit_runtime::finalize() noexcept
 #endif
 	std::memcpy(alloc(s_data_init.size(), 1, false), s_data_init.data(), s_data_init.size());
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	pthread_jit_write_protect_np(true);
-#endif
 #ifdef ARCH_ARM64
 	// The restored range is executable code rewritten in place: perform real
 	// instruction-cache maintenance for it (ISB/DSB alone cleans nothing).

@@ -1,9 +1,6 @@
 #include "stdafx.h"
 #include "Emu/RSX/Core/RSXPhaseTrace.h"
 #include "Emu/android_app_state.h"
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 #include "VKCommandStream.h"
 #include "VKGSRender.h"
 #include "vkutils/buffer_object.h"

@@ -14,9 +14,6 @@
 #include "util/asm.hpp"
 
 #include <thread>
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 
 using spu_rdata_t = std::byte[128];
 

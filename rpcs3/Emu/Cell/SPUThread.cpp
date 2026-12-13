@@ -3,9 +3,6 @@
 #include <cstring>
 #include "Utilities/JIT.h"
 #include "Utilities/date_time.h"
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 #include "Emu/Memory/vm.h"
 #include "Emu/Memory/vm_ptr.h"
 #include "Emu/Memory/vm_reservation.h"
@@ -1881,9 +1878,6 @@ extern thread_local std::string(*g_tls_log_prefix)();
 
 void spu_thread::cpu_task()
 {
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	pthread_jit_write_protect_np(true);
-#endif
 	start_time = 0;
 
 	// Get next PC and SPU Interrupt status

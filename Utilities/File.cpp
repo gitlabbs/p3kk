@@ -15,9 +15,6 @@
 
 using namespace std::literals::string_literals;
 
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 
 #ifdef ANDROID
 std::string g_android_executable_dir;
@@ -259,20 +256,6 @@ static u64 get_raw_device_size(int fd)
 	if (u64 size = 0; ::ioctl(fd, BLKGETSIZE64, &size) == 0)
 	{
 		return size;
-	}
-// iOS has no DKIOC ioctls, so it takes the lseek fallback below.
-#elif defined(__APPLE__) && !TARGET_OS_IPHONE
-	u64 block_count = 0;
-	u32 block_size = 0;
-
-	if (::ioctl(fd, DKIOCGETBLOCKCOUNT, &block_count) == 0 && ::ioctl(fd, DKIOCGETBLOCKSIZE, &block_size) == 0)
-	{
-		if (block_size && block_count > u64{umax} / block_size)
-		{
-			fmt::throw_exception("Raw device size overflow (block count: 0x%x, block size: 0x%x)", block_count, block_size);
-		}
-
-		return block_count * block_size;
 	}
 #elif defined(__FreeBSD__) || defined(__DragonFly__)
 	if (off_t media_size = 0; ::ioctl(fd, DIOCGMEDIASIZE, &media_size) == 0)

@@ -1,9 +1,6 @@
 #pragma once
 
 #include "util/types.hpp"
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 
 enum class pad_handler
 {

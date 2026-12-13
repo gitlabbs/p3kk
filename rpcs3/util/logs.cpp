@@ -25,10 +25,6 @@ using namespace std::literals::chrono_literals;
 #include <sys/stat.h>
 #endif
 
-#ifdef __APPLE__
-// Included directly: an undefined TARGET_OS_IPHONE in an #if is silently 0.
-#include <TargetConditionals.h>
-#endif
 #include <zlib.h>
 
 static std::string default_string()

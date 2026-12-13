@@ -18,12 +18,7 @@ using Window  = unsigned long;
 #ifdef _WIN32
 using display_handle_t = HWND;
 #elif defined(__APPLE__)
-// iOS and macOS views differ, so the class the handle points at is named here
-#if TARGET_OS_IPHONE
-#define RSX_APPLE_VIEW_CLASS UIView
-#else
 #define RSX_APPLE_VIEW_CLASS NSView
-#endif
 using display_handle_t = void*; // RSX_APPLE_VIEW_CLASS*
 #else
 #include <variant>

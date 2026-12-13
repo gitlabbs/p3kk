@@ -44,10 +44,6 @@
 #endif
 
 #if defined(__FreeBSD__) || defined(__APPLE__)
-#ifdef __APPLE__
-// The iOS SDK has no <net/route.h>, so iOS skips the route-table read and keeps the subnet .1 gateway.
-#include <TargetConditionals.h>
-#endif
 #include <net/if_dl.h>
 #include <net/route.h>
 #include <sys/sysctl.h>

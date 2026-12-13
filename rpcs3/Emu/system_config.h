@@ -1,8 +1,5 @@
 #pragma once
 
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 #include "system_config_types.h"
 #include "Utilities/Config.h"
 
@@ -230,7 +227,6 @@ struct cfg_root : cfg::node
 		cfg::_bool disable_async_host_memory_manager{ this, "Disable Asynchronous Memory Manager", false, true };
 		cfg::_enum<output_scaling_mode> output_scaling{ this, "Output Scaling Mode", output_scaling_mode::bilinear, true };
 		cfg::_bool post_fxaa{ this, "Post FXAA", false, true }; // PS3K: FXAA after the output upscaler (Vulkan)
-#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
 		// PS3K: absolute path to a RetroArch .slangp preset, used when
 		// Output Scaling Mode is "Shader chain (librashader)". Empty = no chain,
 		// which falls back to a plain blit rather than failing to present.
@@ -240,7 +236,6 @@ struct cfg_root : cfg::node
 		// the screen, which is then scaled up. Every pass costs what its pixels cost, so at 67 a
 		// heavy preset draws about 0.44 of what it did.
 		cfg::uint<25, 100> shader_preset_scale{ this, "Shader Preset Resolution", 67, true };
-#endif
 		cfg::_bool record_with_overlays{ this, "Record With Overlays", true, true };
 		cfg::_bool disable_hardware_blending{ this, "Disable Hardware Blending", false, true };
 		// The other direction. "Disable Hardware Blending" forces the shader path on; this forces

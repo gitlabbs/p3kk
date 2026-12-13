@@ -1,7 +1,4 @@
 #pragma once
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 
 enum class ppu_decoder_type : unsigned
 {
@@ -361,12 +358,10 @@ enum class output_scaling_mode
 	nearest,
 	bilinear,
 	fsr,
-#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
 	// PS3K: RetroArch (.slangp) chain via librashader, run as the output pass.
 	// Appended, never inserted -- these are serialised by ordinal in savestates
 	// and per-game configs, so inserting would silently remap existing settings.
 	shader,
-#endif
 #ifdef __ANDROID__
 	// Snapdragon Game Super Resolution: one dispatch and one target against FSR1's two,
 	// written by Qualcomm for Adreno. Same driver requirements as FSR1 or fewer.

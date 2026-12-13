@@ -29,9 +29,6 @@ bool spu_is_killzone3(); // SPUThread.cpp
 #include "util/v128.hpp"
 #include "util/simd.hpp"
 #include "util/sysinfo.hpp"
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 
 const extern spu_decoder<spu_itype> g_spu_itype;
 const extern spu_decoder<spu_iname> g_spu_iname;
@@ -4705,21 +4702,6 @@ public:
 			print_ir();
 		}
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-		// Apple Silicon W^X: enter write mode for JIT memory and pair
-		// it with an RAII guard so execute mode is restored on every
-		// exit path (the early "return nullptr" below would otherwise
-		// leave the thread in write mode permanently).
-		pthread_jit_write_protect_np(false);
-
-		struct jit_write_guard
-		{
-			~jit_write_guard()
-			{
-				pthread_jit_write_protect_np(true);
-			}
-		} _jit_guard;
-#endif
 
 		{
 #ifdef ARCH_ARM64
@@ -4878,9 +4860,6 @@ public:
 			fs::write_file(m_spurt->get_cache_path() + "spu-ir.log", fs::create + fs::write + fs::append, llvm_log);
 		}
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-		pthread_jit_write_protect_np(true);
-#endif
 #if defined(ARCH_ARM64)
 		// Flush all cache lines after potentially writing executable code
 		asm("ISB");

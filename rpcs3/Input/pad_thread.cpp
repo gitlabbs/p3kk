@@ -2,9 +2,6 @@
 #include "pad_thread.h"
 #include "Emu/android_app_state.h"
 #include "product_info.h"
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 #include "ds3_pad_handler.h"
 #include "ds4_pad_handler.h"
 #include "dualsense_pad_handler.h"

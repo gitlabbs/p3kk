@@ -22,8 +22,6 @@ DYNAMIC_IMPORT("ntdll.dll", RtlGetVersion, NTSTATUS(OSVERSIONINFOW* lpVersionInf
 #include <sys/resource.h>
 #ifdef __APPLE__
 #include <sys/sysctl.h>
-// Included directly: an undefined TARGET_OS_IPHONE in an #if is silently 0.
-#include <TargetConditionals.h>
 #else
 #include <sys/utsname.h>
 #include <errno.h>

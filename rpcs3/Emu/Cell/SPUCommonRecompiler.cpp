@@ -3425,9 +3425,6 @@ spu_function_t spu_runtime::make_branch_patchpoint(u16 data) const
 
 	return reinterpret_cast<spu_function_t>(raw);
 #elif defined(ARCH_ARM64)
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	pthread_jit_write_protect_np(false);
-#endif
 
 	u8* const patch_fn = ensure(jit_runtime::alloc(36, 16));
 	u8* raw = patch_fn;
@@ -3508,9 +3505,6 @@ spu_function_t spu_runtime::make_branch_patchpoint(u16 data) const
 	*raw++ = static_cast<u8>(data & 0xff);
 #endif
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	pthread_jit_write_protect_np(true);
-#endif
 
 	// ISB/DSB alone performs no D->I cache maintenance; the asmjit helper does the
 	// required DC CVAU + IC IVAU sequence (with trailing barriers) so other cores
@@ -3779,9 +3773,6 @@ void spu_recompiler_base::dispatch(spu_thread& spu, void*, u8* rip)
 
 		const u64 target = reinterpret_cast<u64>(spu_runtime::tr_all);
 		std::memcpy(bytes + 8, &target, 8);
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-		pthread_jit_write_protect_np(false);
-#endif
 #ifdef __APPLE__
 		// The site is rewritten in place through the writable alias; rip stays the execute address
 		auto rw = [](u8* p) -> u8*
@@ -3791,9 +3782,6 @@ void spu_recompiler_base::dispatch(spu_thread& spu, void*, u8* rip)
 		atomic_storage<u128>::release(*reinterpret_cast<u128*>(rw(rip)), result);
 #else
 		atomic_storage<u128>::release(*reinterpret_cast<u128*>(rip), result);
-#endif
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-		pthread_jit_write_protect_np(true);
 #endif
 
 		// ISB/DSB alone performs no D->I cache maintenance and is mis-ordered for
@@ -3853,9 +3841,6 @@ void spu_recompiler_base::dispatch(spu_thread& spu, void*, u8* rip)
 #endif
 #endif
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	pthread_jit_write_protect_np(false);
-#endif
 	auto program = spu.jit->analyse(spu._ptr<u32>(0), spu.pc);
 #ifdef ARCH_ARM64
 	const auto func = g_cfg.core.spu_compile_pause ? compile_spu_llvm_paused(spu, program) : compile_spu_llvm_with_retry(spu.jit, program);
@@ -3868,9 +3853,6 @@ void spu_recompiler_base::dispatch(spu_thread& spu, void*, u8* rip)
 #ifdef ARCH_ARM64
 		if (spu_interpreter_fallback_available())
 		{
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-			pthread_jit_write_protect_np(true);
-#endif
 			// The analysed extent is in scope here, so a block that reached the fallback without
 			// being recorded is still recorded whole rather than four bytes at a time.
 			spu_run_interp_fallback(spu, program.lower_bound, ::size32(program.data) * 4);
@@ -3892,9 +3874,6 @@ void spu_recompiler_base::dispatch(spu_thread& spu, void*, u8* rip)
 			spu_log.trace("Called from 0x%x", _info._u32[2] - 4);
 		}
 	}
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	pthread_jit_write_protect_np(true);
-#endif
 
 #if defined(ARCH_ARM64)
 	// Flush all cache lines after potentially writing executable code
@@ -3982,9 +3961,6 @@ void spu_recompiler_base::branch(spu_thread& spu, void*, u8* rip)
 
 	const u64 target = reinterpret_cast<u64>(func);
 	std::memcpy(bytes + 8, &target, 8);
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	pthread_jit_write_protect_np(false);
-#endif
 #ifdef __APPLE__
 	// The site is rewritten in place through the writable alias; rip stays the execute address
 	auto rw = [](u8* p) -> u8*
@@ -3994,9 +3970,6 @@ void spu_recompiler_base::branch(spu_thread& spu, void*, u8* rip)
 	atomic_storage<u128>::release(*reinterpret_cast<u128*>(rw(rip)), result);
 #else
 	atomic_storage<u128>::release(*reinterpret_cast<u128*>(rip), result);
-#endif
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	pthread_jit_write_protect_np(true);
 #endif
 
 	// See the matching site above: real icache maintenance for the rewritten

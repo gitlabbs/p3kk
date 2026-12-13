@@ -19,10 +19,6 @@
 #ifdef __APPLE__
 #include <vulkan/vulkan_beta.h>
 #endif
-#ifdef __APPLE__
-// Included directly: an undefined TARGET_OS_IPHONE would silently read as 0 below.
-#include <TargetConditionals.h>
-#endif
 
 namespace vk
 {

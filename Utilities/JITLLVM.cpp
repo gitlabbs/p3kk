@@ -99,9 +99,6 @@ namespace
 		// handler, only this helper thread exits.
 		named_thread worker("LLVM JIT", [&]()
 		{
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-			pthread_jit_write_protect_np(false);
-#endif
 			g_llvm_fatal_message = &error;
 			g_llvm_out_of_memory = &out_of_memory;
 
@@ -109,9 +106,6 @@ namespace
 
 			g_llvm_out_of_memory = nullptr;
 			g_llvm_fatal_message = nullptr;
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-			pthread_jit_write_protect_np(true);
-#endif
 		});
 
 		worker();

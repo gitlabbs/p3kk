@@ -1,8 +1,4 @@
 #include "stdafx.h"
-#ifdef __APPLE__
-// Included directly: an undefined TARGET_OS_IPHONE would silently read as 0 below.
-#include <TargetConditionals.h>
-#endif
 #include "instance.h"
 
 #include "Emu/system_config.h"

@@ -45,9 +45,6 @@
 #include <unordered_map>
 #include <util/v128.hpp>
 
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 
 #if defined(ARCH_X64)
 using native_asm = asmjit::x86::Assembler;
@@ -438,28 +435,7 @@ namespace asmjit
 }
 
 // Unavailable on iOS, and the write-alias JIT on Apple ARM64 has no MAP_JIT region to toggle.
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-struct jit_write_guard
-{
-	jit_write_guard() noexcept
-	{
-		pthread_jit_write_protect_np(false);
-
-		// Ensure stores are not reordered by the compiler
-		atomic_fence_acq_rel();
-	}
-
-	~jit_write_guard() noexcept
-	{
-		// Ensure stores are not reordered by the compiler
-		atomic_fence_seq_cst();
-
-		pthread_jit_write_protect_np(true);
-	}
-};
-#else
 #define jit_write_guard [[maybe_unused]] int
-#endif
 
 // Build runtime function with asmjit::X86Assembler
 template <typename FT, typename Asm = native_asm, typename F>

@@ -3226,10 +3226,6 @@ void ppu_thread::cpu_wait(bs_t<cpu_flag> old)
 
 void ppu_thread::exec_task()
 {
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	// Ensure correct state before executing JIT code
-	pthread_jit_write_protect_np(true);
-#endif
 
 	if (g_cfg.core.ppu_decoder != ppu_decoder_type::_static)
 	{
@@ -6645,10 +6641,6 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 #endif
 		}, runtime.get(), true);
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-		// Restore write-protection state (modified by build_function_asm)
-		pthread_jit_write_protect_np(false);
-#endif
 
 		// Full sample may exist already, but is very far away
 		// So in this case, a new sample is written
@@ -7181,9 +7173,6 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 				// Set low priority
 				thread_ctrl::scoped_priority low_prio(-1);
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-				pthread_jit_write_protect_np(false);
-#endif
 				// One attempt at a module, on a fresh JIT so a failed attempt cannot poison the next.
 				//
 				// The whole attempt runs on a disposable thread, translation included, not only the
@@ -7793,9 +7782,6 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 	}
 
 	// Jit can be null if the loop doesn't ever enter.
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-	pthread_jit_write_protect_np(false);
-#endif
 	// Try to patch all single and unregistered BLRs with the same function (TODO: Maybe generalize it into PIC code detection and patching)
 	ppu_intrp_func_t BLR_func = nullptr;
 
@@ -7823,14 +7809,7 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 	{
 		usz index = umax;
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-		named_thread sym_worker("PPU Symbol Resolver", [&]()
 		{
-			// jit_compiler::get() may write to executable memory (relocations)
-			pthread_jit_write_protect_np(false);
-#else
-		{
-#endif
 			if (is_first)
 			{
 				ppu_log.notice("Resolving %u symbol resolver functions", jit_mod.symbol_resolvers.size());
@@ -7864,10 +7843,6 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 
 			ppu_log.notice("Executing %u symbol resolvers", jit_mod.symbol_resolvers.size());
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE && !defined(ARCH_ARM64)
-			// Virtual memory mapped by MAP_JIT cannot be executed until pthread_jit_write_protect_np(true)
-			pthread_jit_write_protect_np(true);
-#endif
 
 			index = umax;
 
@@ -7888,13 +7863,7 @@ bool ppu_initialize(const ppu_module<lv2_obj>& info, bool check_only, u64 file_s
 				ppu_log.notice("Executed symbol resolver #%u", index);
 			}
 
-#if !defined(__APPLE__) || TARGET_OS_IPHONE || defined(ARCH_ARM64)
 		}
-#else
-		});
-
-		sym_worker();
-#endif
 	}
 
 	// Find a BLR-only function in order to copy it to all BLRs (some games need it)

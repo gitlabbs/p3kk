@@ -9,9 +9,6 @@
 #include "Emu/IdManager.h"
 #include "Emu/CPU/CPUThread.h"
 #include "Emu/Cell/PPUThread.h"
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 
 #ifdef _WIN32
 #include <WinSock2.h>

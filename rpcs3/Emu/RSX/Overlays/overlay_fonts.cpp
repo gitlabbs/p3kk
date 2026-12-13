@@ -12,9 +12,6 @@
 #include <sys/sysctl.h>
 #endif
 #endif
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 
 namespace rsx
 {
