@@ -25,3 +25,6 @@
 
 ## Сверка с клиентом ядра (2026-12-13)
 Заголовок пакета (15 байт, little-endian), ServerInfo (версия 34), формат ответа Login и список команд совпали с `rpcn_client.cpp`. Найдено и исправлено: `ResetState` (7) отвечал `Unsupported`, а ядро делает `ensure(data[0]==NoError)`, то есть это абортило бы эмулятор; теперь `ResetState`, `UnlockTrophy`, `DeleteTrophies` отвечают `NoError`. Не проверено на устройстве и тестами (JVM-тесты в CI не запускаются).
+
+## Находка 2026-12-13 (лог 124319): рукопожатие TLS
+Переключатель P3LS работает: в журнале ядра `PSN status: RPCN`, `connect: Connection successful`, но `Handshake failed ... error state on socket`, в игре «RPCN Connection Error: WolfSSL Error». На стороне сервера `Failure in SSL library` и `RSA routines: internal error` из Conscrypt. Причина: ключ RSA из AndroidKeyStore не работает в операциях TLS. Исправление: программный ключ RSA 2048 и самоподписанный сертификат, собранный вручную (DER) при каждом старте процесса, без Android-API (`P3lsTls`). Не проверено на устройстве; тест рукопожатия в JVM теперь берёт ту же идентичность.

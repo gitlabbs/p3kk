@@ -15,18 +15,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class P3lsServerTest {
-    private fun serverContext(): SSLContext? = runCatching {
-        val dir = java.nio.file.Files.createTempDirectory("p3ls").toFile()
-        val ks = File(dir, "k.p12")
-        val keytool = File(System.getProperty("java.home"), "bin/keytool").path
-        val rc = ProcessBuilder(keytool, "-genkeypair", "-alias", "p3ls", "-keyalg", "RSA", "-keysize", "2048",
-            "-dname", "CN=127.0.0.1", "-validity", "30", "-storetype", "PKCS12", "-keystore", ks.path,
-            "-storepass", "changeit", "-keypass", "changeit").redirectErrorStream(true).start().also { it.inputStream.readBytes() }.waitFor()
-        if (rc != 0) return null
-        val store = KeyStore.getInstance("PKCS12").apply { ks.inputStream().use { load(it, "changeit".toCharArray()) } }
-        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, "changeit".toCharArray()) }
-        SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, SecureRandom()) }
-    }.getOrNull()
+    // The same identity the app uses: a software key and a hand-built self-signed certificate.
+    private fun serverContext(): SSLContext? = runCatching { P3lsTls.context() }.getOrNull()
 
     // The core's client does not verify the certificate either (SSL_VERIFY_NONE).
     private fun trustAllClient(): SSLContext = SSLContext.getInstance("TLS").apply {
