@@ -31,6 +31,12 @@ inline std::atomic<int> g_android_play_compiling{0};
 inline std::atomic<unsigned> g_android_presented_frames{0};
 inline std::atomic<unsigned> g_android_play_compile_done{0};
 
+// PS3K: set once the PPU's startup ppu_initialize() has returned (all modules compiled and linked).
+// Until then _ps3k_getBootFrames reports 0: the frames RPCS3 draws for its own "PPU compilation"
+// hint overlay are not the game, and counting them made the app think the game was ready within
+// seconds of the boot, long before the modules were compiled. Reset by _ps3k_boot.
+inline std::atomic<bool> g_android_ppu_ready{false};
+
 // PS3K: called by sys_prx with the guest path of every module a game loads. ps3k-core.cpp sets
 // it to count the modules the compile banner is watching, so the banner can say "N of M".
 inline void (*g_android_on_prx_loaded)(std::string_view vpath) = nullptr;

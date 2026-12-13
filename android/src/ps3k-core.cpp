@@ -4859,6 +4859,7 @@ extern "C" int _ps3k_boot(std::string_view path_) {
   // bounced the user back to the library.
   std::lock_guard emu_lock(g_emu_lifecycle_mutex);
   g_android_presented_frames = 0;
+  g_android_ppu_ready = false;
 
   // BootGame's restore_on_no_boot path does ensure(IsStopped()) whenever the boot fails,
   // so entering it while the emulator is still winding down aborts the process outright
@@ -5069,6 +5070,8 @@ extern "C" void _ps3k_setAppBackgrounded(bool backgrounded) {
 // play_watch_fragment). See Emu/android_app_state.h.
 // Frames shown since the last boot; the app's game-preparation screen waits for the first ones.
 extern "C" int _ps3k_getBootFrames() {
+  // 0 while the startup PPU compile runs: its overlay frames are not the game (android_app_state.h)
+  if (!g_android_ppu_ready.load(std::memory_order_relaxed)) return 0;
   return static_cast<int>(g_android_presented_frames.load(std::memory_order_relaxed));
 }
 

@@ -3052,6 +3052,7 @@ void ppu_thread::cpu_task()
 		case ppu_cmd::cia_call:
 		{
 			loaded_from_savestate = true;
+			g_android_ppu_ready = true; // PS3K: no startup compile on a savestate path
 			cmd_pop(), fast_call(std::exchange(cia, 0), gpr[2], true);
 			break;
 		}
@@ -3065,6 +3066,8 @@ void ppu_thread::cpu_task()
 			{
 				return;
 			}
+
+			g_android_ppu_ready = true; // PS3K: startup compile is over (android_app_state.h)
 
 			spu_cache::initialize();
 

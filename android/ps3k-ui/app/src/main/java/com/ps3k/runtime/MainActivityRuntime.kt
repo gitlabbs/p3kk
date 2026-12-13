@@ -5592,6 +5592,7 @@ open class MainActivityRuntime : ComponentActivity() {
             var seenCompiling = false
             var quiet = 0
             var ticks = 0
+            logLifecycle("preparation watch in background started")
             while (eState.value == EmuState.RUNNING) {
                 delay(500)
                 ticks++
@@ -5599,10 +5600,10 @@ open class MainActivityRuntime : ComponentActivity() {
                 val state = runCatching { com.ps3k.bridge.core.PS3K.instance.getPlayCompileState() }.getOrDefault(0)
                 if (state != 0) { seenCompiling = true; quiet = 0 } else quiet++
                 val frames = runCatching { com.ps3k.bridge.core.PS3K.instance.getBootFrames() }.getOrDefault(0)
-                val ready = frames >= 5 ||
-                    (seenCompiling && quiet >= 10) ||
-                    (!seenCompiling && ticks >= 240) ||
-                    ticks >= 3600
+                // frames стартуют с 0 до конца стартовой компиляции PPU (флаг ядра), поэтому
+                // frames >= 5 и есть «игра готова»; getPlayCompileState стартовую компиляцию
+                // не видит (она идёт до игры), он нужен только для лога
+                val ready = frames >= 5 || ticks >= 3600
                 if (ready) {
                     com.ps3k.BackgroundCompile.gameReady = true
                     logLifecycle("preparation finished in background (compiling seen=$seenCompiling, frames=$frames), pausing")

@@ -64,6 +64,7 @@ class CompileService : Service() {
             startForeground(ONGOING_ID, build(this, title, "Подготовка…", -1), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         }.onFailure { stopSelf(); return START_NOT_STICKY }
 
+        com.ps3k.log.Ps3kLog.i("Prep", "служба подготовки запущена: $title")
         job?.cancel()
         BackgroundCompile.gameReady = false
         job = scope.launch {
@@ -73,6 +74,7 @@ class CompileService : Service() {
                 delay(2000)
                 val frames = runCatching { PS3K.instance.getBootFrames() }.getOrDefault(0)
                 if (frames >= 5 || BackgroundCompile.gameReady) {
+                    com.ps3k.log.Ps3kLog.i("Prep", "игра готова (frames=$frames, gameReady=${BackgroundCompile.gameReady})")
                     nm.notify(DONE_ID, build(this@CompileService, title, "Игра готова — можно играть", -1, ongoing = false))
                     break
                 }

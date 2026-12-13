@@ -15,6 +15,7 @@ object P3ls {
     private const val KEY = "enabled"
 
     @Volatile private var server: P3lsServer? = null
+    @Volatile private var udp: P3lsUdp? = null
     @Volatile private var wanted = false
 
     /** The port to hand the core as `RPCN Host = 127.0.0.1:<port>`, or -1 when not running. */
@@ -62,6 +63,7 @@ object P3ls {
         val s = P3lsServer(P3lsTls.context(), tus, P3lsScores(File(PS3K.rootDirectory + "config/p3ls/scores.bin"))) { Ps3kLog.i("P3LS", it) }
         val p = s.start(0)
         server = s
+        udp = P3lsUdp { Ps3kLog.i("P3LS", it) }.also { it.start() }
         return p
     }
 
@@ -69,5 +71,7 @@ object P3ls {
     fun stop() {
         server?.stop()
         server = null
+        udp?.stop()
+        udp = null
     }
 }
