@@ -5010,6 +5010,69 @@ bool spu_thread::do_putllc(const spu_mfc_cmd& args)
 				return ok;
 			}
 
+			// EXPERIMENT (PS3K): the same commit for a store that changes up to four 16-byte chunks.
+			//
+			// DOA5 Last Round (NPEB02203): its SPURS kernel loop at SPU pc 0x00b48..0x00c24 changes four
+			// quadwords of one line per store, so the single-chunk path above never applies and every
+			// one of those stores (millions per run) takes the full writer lock, which stops every PPU
+			// thread. The line is already owned: the reservation is held in unique-lock state above, so no
+			// other reservation-aware writer (SPU PUTLLC, PPU stcx, DMA put) can commit to it meanwhile;
+			// only plain stores could race, and the single-chunk path above accepts exactly the same
+			// exposure. The whole line is compared first, then each changed chunk is swapped with a
+			// 16-byte compare-and-swap. A swap that fails after another has succeeded would leave a
+			// half-committed store; it needs a plain store to hit the line in a window of nanoseconds,
+			// and then the store is reported failed so the SPU loop reruns from fresh memory.
+			// Default: on for NPEB02203 only. driver_env.txt: PS3K_PUTLLC_MULTI=1 on, =0 off for all.
+			static const bool s_multi = []
+			{
+				const char* v = std::getenv("PS3K_PUTLLC_MULTI");
+				if (v && *v)
+				{
+					return *v != '0';
+				}
+
+				return Emu.GetTitleID() == "NPEB02203";
+			}();
+
+			if (s_multi && !g_cfg.core.spu_accurate_reservations && diff16_pos == umax)
+			{
+				u32 mask = 0;
+
+				for (u32 i = 0; i < 8; i++)
+				{
+					if (std::memcmp(cast_as_const(to_write, i), cast_as_const(rdata, i), 16) != 0)
+					{
+						mask |= 1u << i;
+					}
+				}
+
+				if (mask && std::popcount(mask) <= 4)
+				{
+					vm::range_lock<128>(range_lock, addr, 128);
+					bool ok = cmp_rdata(rdata, super_data);
+
+					for (u32 i = 0; ok && i < 8; i++)
+					{
+						if (mask & (1u << i))
+						{
+							ok = atomic_storage<u128>::compare_exchange(*cast_as(super_data, i), *cast_as(rdata, i), *cast_as_const(to_write, i));
+						}
+					}
+
+					range_lock->release(0);
+
+					static atomic_t<u64> s_commits{0};
+					const u64 n = ok ? ++s_commits : 0;
+
+					if (n && (n & 0xfffff) == 0)
+					{
+						spu_log.warning("PUTLLC multi-chunk commits without the writer lock: %u", n);
+					}
+
+					return ok;
+				}
+			}
+
 			// Full lock (heavyweight)
 			// TODO: vm::check_addr
 			vm::writer_lock lock(addr, range_lock);

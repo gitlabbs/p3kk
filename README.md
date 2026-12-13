@@ -115,6 +115,7 @@
   - [x] Заглушка NP/TUS отвечает сразу (ошибка `8002a10f` ушла).
   - [ ] Проверка пользователем (по порядку, лог «Сохранить логи» после каждого пункта, 3 минуты в меню DOA5 каждый раз): А. настройки по умолчанию; Б. `Max SPURS Threads` = 4; В. вернуть 6, режим планировщика «RPCS3»; Г. после А закрыть приложение смахиванием в разгар игры и запустить снова (в логе `seeded with … bytes` > 0 и без «previous run did not finish cleanly»); Д. Sonic: картинка есть, строка `Xclipse: native float16 … kept ON` в логе.
   - [x] Первый лог пачки 1 разобран (`docs/design/performance.md`, «Замер 3»): П4 закрыта (DXT на CPU 0,0–0,4 %); DOA5 в тяжёлой фазе упирается не в RSX (простой 60 %), а в SPU-барьеры SPURS (~125 тыс./с, PPU ждёт ~550 мс/с); для DOA5 включён `Accurate SPU Reservations: false` (A/B, config database), RSX Profiler выключен. Ждёт проверки: лог DOA5 3+ минуты, смотреть `writer_lock`, `Frames:`, `PUTLLC/10s`.
+  - [~] 2026-12-13: многочанковая запись PUTLLC без `writer_lock` для DOA5 (`PS3K_PUTLLC_MULTI`, `docs/design/performance.md`, «Замер 5»): написано, не собрано, не проверено. Целится в цикл `0x00c24` (главный источник барьеров). Проверка: лог DOA5 3+ минуты, смотреть `writer_lock` и строку `PUTLLC multi-chunk`.
   - [ ] По логам: режим потоков (`Max SPURS Threads` 4, планировщик RPCS3) — отдельные A/B; затем фоновая предкомпиляция PPU/SPU после установки (`docs/design/compile.md`).
 - [ ] SPU: причина зависаний блоков `0xf618`/`0xb778` (эксперимент SPU Block Size = Safe).
 
