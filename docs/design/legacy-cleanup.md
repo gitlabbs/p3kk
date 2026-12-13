@@ -16,8 +16,10 @@
 
 ## Статус 2026-12-12 (пачка 4)
 - Сделано: один вариант сборки (flavor `github`/`play` убраны), блоки `TARGET_OS_IPHONE` (скрипт-«упрощатель» условий: TARGET_OS_IPHONE=0, `defined(__ANDROID__)`=1, остальное не трогает), остатки LSFG в `device.cpp`/`build-variants.sh`, `GpuInfo`.
-- Не сделано (решение: только с проверкой сборкой по шагам): OpenGL-бэкенд и offscreen-режим swapchain; RetroAchievements (если ещё есть); RPCN и порталы по решению пользователя.
+- Не сделано (решение: только с проверкой сборкой по шагам): OpenGL-бэкенд и offscreen-режим swapchain; RPCN и порталы по решению пользователя.
 
 ## Шаг: оставшиеся `TARGET_OS_IPHONE` (2026-12-13)
 
 Тем же скриптом, но с `__APPLE__ = 0`, убраны все директивы `#if`, где встречалось `TARGET_OS_IPHONE` (блоки Apple Silicon W^X, `DKIOC`, `UIView`, и т. д.): 27 файлов, −250 строк. Заголовки `system_config.h`, `system_config_types.h`, `display.h` теперь без условий iOS (настройки шейдерных цепочек и режим `shader` остаются безусловными, как и были на Android). Ключ кэша SPU в этой сборке и так меняется из-за правки `SPUCommonRecompiler.cpp`, поэтому заголовки трогали сейчас. Остались `#include <TargetConditionals.h>` внутри блоков `#ifdef __APPLE__` (на Android не компилируются). Не проверено сборкой.
+
+- 2026-12-13: остатки RetroAchievements в Kotlin/Java убраны (только комментарии и описание полей `PlayTime.Progress`); кода RA не осталось.

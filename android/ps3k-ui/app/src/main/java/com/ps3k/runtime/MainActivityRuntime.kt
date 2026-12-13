@@ -3542,7 +3542,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     if (down) stepResolution(-1)
                     return true
                 }
-                // ACHIEVEMENTS hotkey removed: no PS3 RetroAchievements.
+                // ACHIEVEMENTS hotkey removed.
                 ControllerMappings.SysHotkey.CLOSE_GAME -> {
                     if (down) closeGame()
                     return true
@@ -5115,7 +5115,7 @@ open class MainActivityRuntime : ComponentActivity() {
             ControllerMappings.SysHotkey.GYRO_RECENTER -> recenterGyro()
             ControllerMappings.SysHotkey.RES_UP -> stepResolution(1)
             ControllerMappings.SysHotkey.RES_DOWN -> stepResolution(-1)
-                // ACHIEVEMENTS hotkey removed: no PS3 RetroAchievements.
+                // ACHIEVEMENTS hotkey removed.
             ControllerMappings.SysHotkey.CLOSE_GAME -> closeGame()
             ControllerMappings.SysHotkey.QUIT_APP -> { quitAfterStop = true; stop()
             }

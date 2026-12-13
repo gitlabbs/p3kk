@@ -18,7 +18,7 @@ import java.util.Set;
  *
  * Use that list to decide what to WIRE UP versus what screen to REMOVE. A
  * control with no PS3 meaning (PS2 memory cards, PNACH patches, GUNCON,
- * RetroAchievements) should be deleted from the UI, not left calling a stub.
+ * achievements) should be deleted from the UI, not left calling a stub.
  */
 final class Unsupported {
     private static final String TAG = "PS3K-Unsupported";

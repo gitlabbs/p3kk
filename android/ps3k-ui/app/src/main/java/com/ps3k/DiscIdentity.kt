@@ -69,8 +69,7 @@ object DiscIdentity {
             }.getOrNull() ?: crcOf(uri)?.uppercase()
         }
 
-    /** Internal-use path the native side expects for [uri]. Also used by [com.ps3k.RaLibrary]
-     *  to hash a disc for RetroAchievements identification. */
+    /** Internal-use path the native side expects for [uri]. */
     fun nativePath(uri: android.net.Uri): String =
         if (uri.scheme == "file") uri.path ?: uri.toString() else uri.toString()
 

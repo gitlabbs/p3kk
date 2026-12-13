@@ -441,7 +441,7 @@ internal object SettingsControllerNav {
         val before = com.ps3k.MenuSfx.lastPlayedAt()
         item.onConfirm?.invoke() ?: return false
         // If the invoked action was SILENT (didn't already toggle/navigate/etc.), add a generic
-        // select blip. This covers custom controls — RetroAchievements, memory-card, texture-pack,
+        // select blip. This covers custom controls — memory-card, texture-pack,
         // BIOS-location, patches/cheats — that route through the nav registry but aren't one of the
         // self-sounding standard widgets. Anything that made its own sound is left alone (no double).
         if (com.ps3k.MenuSfx.lastPlayedAt() == before) com.ps3k.MenuSfx.play(com.ps3k.MenuSfx.Event.SELECT)

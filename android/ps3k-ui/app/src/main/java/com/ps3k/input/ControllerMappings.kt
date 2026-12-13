@@ -1006,14 +1006,11 @@ object ControllerMappings {
         // Kept as constants purely to hold their ordinals; hidden from the binding UI.
         FAST_FORWARD("pad.fastforward.keycode", "Fast Forward (hold)", supported = false),
         FAST_FORWARD_TOGGLE("pad.fastforwardtoggle.keycode", "Fast Forward (toggle)", supported = false),
-        // Slow motion toggle (50% speed, native LimiterModeType::Slomo). DISABLED
-        // while RetroAchievements hardcore is active — slowdown is a banned
-        // advantage in hardcore, matching desktop the PS2 emulator (the handler shows an OSD
-        // notice instead of engaging).
+        // Slow motion toggle: not supported on the PS3 core.
         SLOW_DOWN("pad.slowdown.keycode", "Slow Down (toggle)", supported = false),
         RES_UP("pad.resup.keycode", "Increase Resolution"),
         RES_DOWN("pad.resdown.keycode", "Decrease Resolution"),
-        // ACHIEVEMENTS removed: RetroAchievements has no PS3 support.
+        // ACHIEVEMENTS removed: no such hotkey in PS3K.
         CLOSE_GAME("pad.closegame.keycode", "Close Game"),
         QUIT_APP("pad.quitapp.keycode", "Close Game & Quit"),
         SAVE_AND_EXIT("pad.saveandexit.keycode", "Save State & Exit"),

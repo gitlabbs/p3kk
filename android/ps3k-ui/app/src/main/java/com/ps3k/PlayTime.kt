@@ -19,7 +19,7 @@ import java.util.Locale
 object PlayTime {
     private const val SECS_PREFIX = "playtime.secs."
     private const val LAST_PREFIX = "playtime.last."
-    // Last-known RetroAchievements progress, per serial. The core only reports achievements for the
+    // Last-known trophy progress, per serial. The core only reports achievements for the
     // game it currently has loaded (getAchievementsJSON is VM-scoped), so the library has no way to
     // ask "how far am I in this one" — the numbers have to be remembered while the game IS running.
     // Stored here because this object already owns the per-serial pref namespace.
@@ -70,12 +70,11 @@ object PlayTime {
     fun lastPlayedMillis(serial: String?): Long =
         serial?.takeIf { it.isNotEmpty() }?.let { MainActivityRuntime.prefs.getLong(LAST_PREFIX + it, 0L) } ?: 0L
 
-    /** Softcore and hardcore unlock counts against the set size. RetroAchievements tracks the two
-     *  separately — a hardcore unlock requires save states, cheats and slow-motion to be off — and
-     *  they are not interchangeable, so the library must not present one as the other. Hardcore
-     *  unlocks always also count as softcore, hence [softcore] >= [hardcore]. */
+    /** Unlock counts against the set size. The softcore/hardcore split is a leftover of the
+     *  achievements model this was written for; PS3K trophies only fill [softcore] and keep
+     *  [hardcore] at 0. */
     data class Progress(val softcore: Int, val hardcore: Int, val total: Int) {
-        /** Every achievement earned under hardcore rules: RA "mastered". */
+        /** Kept for compatibility; always false for trophies (hardcore stays 0). */
         val masteredHardcore: Boolean get() = total > 0 && hardcore >= total
         val masteredSoftcore: Boolean get() = total > 0 && softcore >= total
     }

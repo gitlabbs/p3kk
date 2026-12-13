@@ -20,7 +20,7 @@ import com.ps3k.BiosInfo;
  *   [MAPPED]      Backed by a real RPCS3 entry point. Works.
  *
  *   [PS3-N/A]     The concept does not exist on PS3 (PS2 memory cards, PNACH
- *                 patches, GUNCON lightguns, EE/VU speedhacks, RetroAchievements
+ *                 patches, GUNCON lightguns, EE/VU speedhacks
  *                 - which has no PS3 support at all). These return a neutral
  *                 value AND the screen that drives them must be removed. A
  *                 control that silently does nothing is worse than an absent one.
