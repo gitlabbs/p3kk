@@ -8,7 +8,7 @@ import java.nio.ByteOrder
  * for "send nothing"), so the answers can be tested without a socket. Stage 1 covers the commands
  * a single-player session sends on its own; everything else is refused with Unsupported.
  */
-class P3lsHandlers(private val now: () -> Long = { System.currentTimeMillis() }) {
+class P3lsHandlers(private val now: () -> Long = { System.currentTimeMillis() }, private val tus: P3lsTus = P3lsTus(null)) {
     /** The name given at Login, kept for the session. */
     var npid: String? = null
         private set
@@ -29,7 +29,9 @@ class P3lsHandlers(private val now: () -> Long = { System.currentTimeMillis() })
             // No trophies on the "server": an empty list tells the core to keep its own.
             P3lsProtocol.Cmd.SyncTrophies ->
                 ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN).put(P3lsProtocol.Err.NoError.toByte()).putInt(0).array()
-            else -> P3lsProtocol.errorBody(P3lsProtocol.Err.Unsupported)
+            else -> if (P3lsTus.handles(p.command)) tus.handle(p.command, p.body, npid ?: "player")
+                ?: P3lsProtocol.errorBody(P3lsProtocol.Err.Unsupported)
+            else P3lsProtocol.errorBody(P3lsProtocol.Err.Unsupported)
         }
     }
 
