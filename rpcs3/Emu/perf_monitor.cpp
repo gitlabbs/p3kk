@@ -204,6 +204,53 @@ namespace
 #endif
 
 #ifdef ANDROID
+// Clocks and heat, once per report: current frequency of each core against its maximum, and the
+// hottest thermal zone. Answers "is the phone throttling, or are there simply too few fast cores"
+// from one log. Reads sysfs only; a file that is not readable is left out.
+namespace
+{
+	std::string ps3k_sysfs_line(const char* path)
+	{
+		const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) return {};
+		char buf[64]{};
+		const auto got = ::read(fd, buf, sizeof(buf) - 1);
+		::close(fd);
+		return got > 0 ? std::string(buf, static_cast<usz>(got)) : std::string();
+	}
+
+	std::string ps3k_clock_report()
+	{
+		std::string out;
+		for (u32 core = 0; core < 16u; core++)
+		{
+			const std::string cur = ps3k_sysfs_line(fmt::format("/sys/devices/system/cpu/cpu%u/cpufreq/scaling_cur_freq", core).c_str());
+			if (cur.empty()) continue;
+			const std::string max = ps3k_sysfs_line(fmt::format("/sys/devices/system/cpu/cpu%u/cpufreq/cpuinfo_max_freq", core).c_str());
+			const long c = std::atol(cur.c_str()) / 1000, m = std::atol(max.c_str()) / 1000;
+			fmt::append(out, "%scpu%u %ld/%ld MHz", out.empty() ? "" : ", ", core, c, m);
+		}
+		long hottest = 0;
+		std::string hot_name;
+		for (u32 zone = 0; zone < 64u; zone++)
+		{
+			const std::string t = ps3k_sysfs_line(fmt::format("/sys/class/thermal/thermal_zone%u/temp", zone).c_str());
+			if (t.empty()) continue;
+			const long v = std::atol(t.c_str());
+			if (v > hottest)
+			{
+				hottest = v;
+				hot_name = ps3k_sysfs_line(fmt::format("/sys/class/thermal/thermal_zone%u/type", zone).c_str());
+				while (!hot_name.empty() && (hot_name.back() == '\n' || hot_name.back() == '\r')) hot_name.pop_back();
+			}
+		}
+		if (hottest) fmt::append(out, "; hottest zone %s %.1f C", hot_name, hottest / (hottest > 1000 ? 1000.0 : 1.0));
+		return out;
+	}
+}
+#endif
+
+#ifdef ANDROID
 // Which threads are busy, on which core, and how long they wait for one.
 //
 // The process total says little: a phone whose cores are 30% busy overall can still be limited by
@@ -639,6 +686,10 @@ void perf_monitor::operator()()
 				if (const std::string threads = ps3k_thread_report(get_system_time()); !threads.empty())
 				{
 					perf_log.notice("Threads: %s", threads);
+				}
+				if (const std::string clocks = ps3k_clock_report(); !clocks.empty())
+				{
+					perf_log.notice("Clocks: %s", clocks);
 				}
 #endif
 			}
