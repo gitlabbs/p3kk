@@ -59,7 +59,7 @@ object P3ls {
     fun start(): Int {
         server?.let { return it.port }
         val tus = P3lsTus(File(PS3K.rootDirectory + "config/p3ls/tus.bin"))
-        val s = P3lsServer(P3lsTls.context(), tus) { Ps3kLog.i("P3LS", it) }
+        val s = P3lsServer(P3lsTls.context(), tus, P3lsScores(File(PS3K.rootDirectory + "config/p3ls/scores.bin"))) { Ps3kLog.i("P3LS", it) }
         val p = s.start(0)
         server = s
         return p
