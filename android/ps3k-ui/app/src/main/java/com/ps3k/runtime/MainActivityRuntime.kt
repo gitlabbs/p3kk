@@ -5501,6 +5501,19 @@ open class MainActivityRuntime : ComponentActivity() {
                     "importance ${info.importance}, pss ${info.pss / 1024} MB, rss ${info.rss / 1024} MB)" +
                     (info.description?.let { ", Android says \"$it\"" } ?: ""),
             )
+            // A native crash leaves a tombstone that Android hands back as a stream: it is protobuf,
+            // but the signal, the fault address, the abort message and the frames' function and library
+            // names are plain text inside it, so its printable runs are enough to see where it died.
+            if (info.reason == 5 || info.reason == 6) {
+                runCatching {
+                    info.traceInputStream?.use { st ->
+                        val raw = st.readBytes().take(400_000).toByteArray()
+                        val runs = Regex("[\\x20-\\x7e]{6,}").findAll(String(raw, Charsets.ISO_8859_1)).map { it.value }.toList()
+                        logLifecycle("previous crash trace (${raw.size} bytes, ${runs.size} text runs):")
+                        runs.take(120).forEach { logLifecycle("  trace: ${it.take(200)}") }
+                    }
+                }
+            }
         }
     }
 

@@ -32,6 +32,7 @@ import java.io.File
 object AutoPrepare {
     private const val PREFS = "ps3k_autoprepare"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_INFLIGHT = "inflight"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var started = false
@@ -41,7 +42,7 @@ object AutoPrepare {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun enabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
+    fun enabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
     fun setEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, value).apply()
@@ -53,6 +54,14 @@ object AutoPrepare {
         if (started) return
         started = true
         val app = context.applicationContext
+        // Предыдущий запуск оборвался посреди автоподготовки (падение, убийство процесса): выключаем её
+        // и больше сами не стартуем, пока человек не включит снова. Иначе падение повторялось бы
+        // на каждом запуске приложения через 30 секунд после старта.
+        val p = prefs(app)
+        p.getString(KEY_INFLIGHT, null)?.let { serial ->
+            p.edit().remove(KEY_INFLIGHT).putBoolean(KEY_ENABLED, false).commit()
+            com.ps3k.log.Ps3kLog.w("AutoPrepare", "прошлый запуск оборвался при подготовке $serial: автоподготовка выключена")
+        }
         scope.launch {
             // Не мешаем запуску приложения: первая проверка через полминуты.
             delay(30_000)
@@ -113,6 +122,7 @@ object AutoPrepare {
             val result = CompletableDeferred<Boolean>()
             BackgroundCompile.finishedHook = { path, ok -> if (path == eboot.path) result.complete(ok) }
             try {
+                prefs.edit().putString(KEY_INFLIGHT, serial).commit()
                 CompileService.startCompileOnly(context, title, eboot.path)
                 // Служба не поднялась (запрет фонового запуска и т.п.): не ждём вечно.
                 val begun = withTimeoutOrNull(60_000) {
@@ -127,6 +137,7 @@ object AutoPrepare {
                 if (ok) prefs.edit().putString("done_$serial", sig).apply() else failedThisRun += serial
             } finally {
                 BackgroundCompile.finishedHook = null
+                prefs.edit().remove(KEY_INFLIGHT).commit()
             }
         }
     }
