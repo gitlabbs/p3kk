@@ -357,16 +357,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             com.ps3k.LicencePrompt.ask(game)
             return
         }
-        // A game booted in the middle of a background compile tears it down halfway (the same
-        // reason the library waits out a firmware compile), so ask to wait instead.
-        com.ps3k.BackgroundCompile.active.value?.let { compiling ->
-            android.widget.Toast.makeText(
-                com.ps3k.Ps3kApplication.appContext,
-                "Идёт подготовка игры «$compiling». Дождитесь уведомления «Игра подготовлена».",
-                android.widget.Toast.LENGTH_LONG,
-            ).show()
-            return
-        }
         repository.markPlayed(game)
         state.value = buildState(state.value)
         MainActivityRuntime.launchGame(game.launchPath, game)

@@ -9,11 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
-import androidx.compose.runtime.mutableStateOf
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.ps3k.bridge.core.PS3K
-import com.ps3k.bridge.core.ProgressRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,7 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Название игры, чей кэш собирается в фоне (без запуска игры); null, когда ничего не собирается. */
+/** Помощники фоновой подготовки игры (оптимизация батареи, флаг готовности). */
 object BackgroundCompile {
     /** Включена ли для приложения оптимизация батареи (тогда Samsung может усыпить фоновую подготовку). */
     fun batteryRestricted(context: Context): Boolean = runCatching {
@@ -40,21 +38,11 @@ object BackgroundCompile {
         }
     }
 
-    val active = mutableStateOf<String?>(null)
-
-
-    /** Путь к EBOOT.BIN установленной игры во внутреннем хранилище; null для образа или content://. */
-    fun ebootFor(game: GameInfo): String? {
-        val path = game.uri.path ?: return null
-        if (game.uri.scheme != null && game.uri.scheme != "file") return null
-        val f = java.io.File(path)
-        return when {
-            f.isFile && f.name.equals("EBOOT.BIN", ignoreCase = true) -> f.path
-            f.isDirectory -> listOf("PS3_GAME/USRDIR/EBOOT.BIN", "USRDIR/EBOOT.BIN")
-                .map { java.io.File(f, it) }.firstOrNull { it.isFile }?.path
-            else -> null
-        }
-    }
+    /**
+     * Игра готова, пока приложение свёрнуто: кадры в фоне не рисуются (поверхности нет), поэтому о
+     * конце подготовки сообщает слежение в активности по состоянию компиляции ядра.
+     */
+    @Volatile var gameReady = false
 }
 
 /**
@@ -71,24 +59,20 @@ class CompileService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "игра"
-        val eboot = intent?.getStringExtra(EXTRA_EBOOT)
         ensureChannels(this)
         runCatching {
             startForeground(ONGOING_ID, build(this, title, "Подготовка…", -1), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         }.onFailure { stopSelf(); return START_NOT_STICKY }
 
         job?.cancel()
-        if (eboot != null) {
-            job = scope.launch { runCompileOnly(title, eboot) }
-            return START_NOT_STICKY
-        }
+        BackgroundCompile.gameReady = false
         job = scope.launch {
             val nm = getSystemService(NotificationManager::class.java)
             var idle = 0
             while (true) {
                 delay(2000)
                 val frames = runCatching { PS3K.instance.getBootFrames() }.getOrDefault(0)
-                if (frames >= 5) {
+                if (frames >= 5 || BackgroundCompile.gameReady) {
                     nm.notify(DONE_ID, build(this@CompileService, title, "Игра готова — можно играть", -1, ongoing = false))
                     break
                 }
@@ -96,8 +80,8 @@ class CompileService : Service() {
                 val done = (state and 0xffff) - 1
                 val total = (state ushr 16) and 0x7fff
                 // игру закрыли, не дождавшись: службе нечего держать
-                if (state == 0 && frames == 0 && ++idle > 90) break
-                if (state != 0) idle = 0
+                if (com.ps3k.runtime.MainActivityRuntime.eState.value == EmuState.STOPPED && ++idle > 15) break
+                if (com.ps3k.runtime.MainActivityRuntime.eState.value != EmuState.STOPPED) idle = 0
                 val text = if (total > 0) "Компиляция модулей: $done из $total" else "Сборка кэша…"
                 val pct = if (total > 0) (done * 100 / total).coerceIn(0, 100) else -1
                 runCatching { nm.notify(ONGOING_ID, build(this@CompileService, title, text, pct)) }
@@ -106,69 +90,6 @@ class CompileService : Service() {
             stopSelf()
         }
         return START_NOT_STICKY
-    }
-
-    /**
-     * Сборка кэша без запуска игры. Ядро ведёт её само (очередь компиляции), служба держит процесс,
-     * показывает ход и раз в 2 секунды подстраивает число потоков под телефон ([CompileThrottle]),
-     * чтобы фон не мешал тому, чем занят человек. Игру на это время запускать нельзя: запуск
-     * посреди компиляции обрывает её, поэтому библиотека ждёт [BackgroundCompile.active].
-     */
-    private suspend fun runCompileOnly(title: String, eboot: String) {
-        val nm = getSystemService(NotificationManager::class.java)
-        val fileRe = Regex("""file (\d+) of (\d+)""")
-        val secondsRe = Regex("""\((\d+)s remaining\)""")
-        // Written on the main thread by the progress callback, read here.
-        class Run { @Volatile var finished = false; @Volatile var failed: String? = null; @Volatile var file = 0; @Volatile var total = 0; @Volatile var seconds = -1 }
-        val st = Run()
-
-        BackgroundCompile.active.value = title
-        var succeeded = false
-        try {
-            val id = ProgressRepository.create(applicationContext, "Подготовка $title", silent = true) { u ->
-                val msg = u.message
-                if (msg != null) {
-                    fileRe.find(msg)?.groupValues?.let { st.file = it[1].toIntOrNull() ?: st.file; st.total = it[2].toIntOrNull() ?: st.total }
-                    secondsRe.find(msg)?.groupValues?.get(1)?.toIntOrNull()?.let { st.seconds = it }
-                }
-                if (u.isFailed()) st.failed = u.message ?: "ошибка"
-                if (u.isFinished()) st.finished = true
-            }
-            val queued = runCatching { PS3K.instance.compileGame(eboot, id) }.getOrDefault(false)
-            if (!queued) {
-                nm.notify(DONE_ID, build(this, title, "Не удалось начать подготовку", -1, ongoing = false))
-                return
-            }
-
-            val governor = CompileThrottle.Governor()
-            while (!st.finished) {
-                val d = governor.next(CompileThrottle.sample(this))
-                runCatching { PS3K.instance.setCompileWorkers(d.allowed, d.paused) }
-                val file = st.file
-                val total = st.total
-                val head = when {
-                    total > 0 -> "Модуль $file из $total" + if (st.seconds >= 0) ", осталось ~${(st.seconds + 59) / 60} мин" else ""
-                    else -> "Анализ игры…"
-                }
-                val tail = if (d.paused) "пауза: ${d.reason}" else "${d.allowed} поток., ${d.reason}"
-                val pct = if (total > 0) (file * 100 / total).coerceIn(0, 100) else -1
-                runCatching { nm.notify(ONGOING_ID, build(this, title, "$head · $tail", pct)) }
-                delay(2000)
-            }
-            runCatching { PS3K.instance.setCompileWorkers(0, false) }
-            val err = st.failed
-            succeeded = err == null
-            nm.notify(
-                DONE_ID,
-                build(this, title, if (err == null) "Игра подготовлена — первый запуск будет быстрым" else "Подготовка прервана: $err", -1, ongoing = false),
-            )
-        } finally {
-            runCatching { PS3K.instance.setCompileWorkers(0, false) }
-            BackgroundCompile.active.value = null
-            if (succeeded) runCatching { PrepareMarks.markDone(applicationContext, eboot) }
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        }
     }
 
     override fun onDestroy() {
@@ -182,7 +103,6 @@ class CompileService : Service() {
         private const val ONGOING_ID = 7501
         private const val DONE_ID = 7502
         private const val EXTRA_TITLE = "title"
-        private const val EXTRA_EBOOT = "eboot"
 
         private fun ensureChannels(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java)
@@ -213,17 +133,6 @@ class CompileService : Service() {
                     }
                 }
                 .build()
-        }
-
-        /** Собрать кэш игры в фоне, не запуская её. [eboot] см. [BackgroundCompile.ebootFor]. */
-        fun startCompileOnly(context: Context, title: String, eboot: String) {
-            val app = context.applicationContext
-            runCatching {
-                ContextCompat.startForegroundService(
-                    app,
-                    Intent(app, CompileService::class.java).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_EBOOT, eboot),
-                )
-            }
         }
 
         /** Запускает слежение за компиляцией игры; повторный вызов перезапускает его. */

@@ -5541,8 +5541,12 @@ open class MainActivityRuntime : ComponentActivity() {
         // know to open the menu and tap Resume. open() pauses the VM AND shows
         // the pause menu, so returning lands straight on the Resume button.
         // No-op if the overlay is already up (it already paused the game).
-        if (eState.value == EmuState.RUNNING)
-            InGameOverlay.open()
+        // Исключение: игра ещё готовится (компиляция модулей, первые кадры не показаны). Тогда она
+        // не ставится на паузу: идёт в фоне, служба показывает ход в уведомлении, а пауза
+        // включается, когда подготовка закончилась (watchPreparationInBackground).
+        if (eState.value == EmuState.RUNNING) {
+            if (isGamePreparing() && !isFinishing) watchPreparationInBackground() else InGameOverlay.open()
+        }
         // Persist Vulkan pipeline cache before Android can reap the process.
         // ~VKShaderCache only fires on a clean device teardown, but swipe-kill
         // / OOM-kill skip that path — every cold launch would otherwise
@@ -5569,6 +5573,45 @@ open class MainActivityRuntime : ComponentActivity() {
     // watch puts up the banner for an RPCN invite to that game (RpcnInviteNotice), and the one for
     // a game that stopped because a thread of it died (GameErrorNotice).
     private var onlineSessionWatch: Job? = null
+
+    private var prepWatch: Job? = null
+
+    private fun isGamePreparing(): Boolean =
+        runCatching { com.ps3k.bridge.core.PS3K.instance.getBootFrames() }.getOrDefault(1000) < 5
+
+    /**
+     * Приложение свёрнуто, а игра ещё готовится: не паузим, ждём конца компиляции. Кадры в фоне
+     * не рисуются (поверхности нет), поэтому конец определяется по состоянию компиляции ядра:
+     * она шла и затихла на 5 с, либо компиляции не было и прошло 2 минуты, либо истёк предел в
+     * 30 минут. Тогда ставим игру на паузу (как при обычном сворачивании) и сообщаем службе.
+     * Если человек вернулся в приложение раньше, слежение снимается, игра идёт как обычно.
+     */
+    private fun watchPreparationInBackground() {
+        prepWatch?.cancel()
+        prepWatch = lifecycleScope.launch {
+            var seenCompiling = false
+            var quiet = 0
+            var ticks = 0
+            while (eState.value == EmuState.RUNNING) {
+                delay(500)
+                ticks++
+                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@launch
+                val state = runCatching { com.ps3k.bridge.core.PS3K.instance.getPlayCompileState() }.getOrDefault(0)
+                if (state != 0) { seenCompiling = true; quiet = 0 } else quiet++
+                val frames = runCatching { com.ps3k.bridge.core.PS3K.instance.getBootFrames() }.getOrDefault(0)
+                val ready = frames >= 5 ||
+                    (seenCompiling && quiet >= 10) ||
+                    (!seenCompiling && ticks >= 240) ||
+                    ticks >= 3600
+                if (ready) {
+                    com.ps3k.BackgroundCompile.gameReady = true
+                    logLifecycle("preparation finished in background (compiling seen=$seenCompiling, frames=$frames), pausing")
+                    InGameOverlay.open()
+                    return@launch
+                }
+            }
+        }
+    }
 
     override fun onStart() {
         super.onStart()
@@ -5601,6 +5644,8 @@ open class MainActivityRuntime : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         logLifecycle("resumed")
+        prepWatch?.cancel()
+        prepWatch = null
         // Woke from a real sleep (paired with the onPause sleep chime): play the wake chime + a brief
         // top-left "Welcome Back!". A plain background return never set wasAsleep, so this only fires
         // after an actual screen-off sleep.

@@ -102,34 +102,13 @@ fun HomeScreen(
                     Text(g.serial.orEmpty(), color = Color(0xFFA8A8B0))
                     Text("В игре: ${played.ifEmpty { "ещё не запускалась" }}")
                     Text("Достижения: " + (trophies?.let { "${it.unlocked} из ${it.total}" } ?: "нет данных"))
-                    // Подготовка одной выбранной игры (сборка кэша без запуска): за раз только одна, чтобы не
-                    // грузить телефон; можно заняться другим, ход в уведомлении.
-                    val eboot = remember(g) { com.ps3k.BackgroundCompile.ebootFor(g) }
-                    if (eboot != null) {
-                        val busy = com.ps3k.BackgroundCompile.active.value != null
-                        androidx.compose.material3.OutlinedButton(
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !busy,
-                            onClick = {
-                                actionGame = null
-                                com.ps3k.CompileService.startCompileOnly(context, g.displayTitle(EnglishTitles.enabled.value), eboot)
-                            },
-                        ) {
-                            val done = !busy && com.ps3k.PrepareMarks.isDone(context, eboot)
-                            Text(if (busy) "Уже готовится другая игра" else if (done) "Игра подготовлена · подготовить заново" else "Подготовить игру")
-                        }
-                        var p3ls by remember { mutableStateOf(com.ps3k.p3ls.P3ls.enabled(context)) }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.Switch(
-                                checked = p3ls,
-                                onCheckedChange = { p3ls = it; com.ps3k.p3ls.P3ls.setEnabled(context, it) },
-                            )
-                            Text("  Локальный сервер сети (P3LS, опыт)", fontSize = 13.sp)
-                        }
-                        if (remember { com.ps3k.BackgroundCompile.batteryRestricted(context) }) {
-                            Text("Чтобы подготовка не прерывалась при заблокированном экране, разреши приложению работу без ограничений батареи.", color = Color(0xFFA8A8B0), fontSize = 12.sp)
-                            androidx.compose.material3.TextButton(onClick = { com.ps3k.BackgroundCompile.openBatterySettings(context) }) { Text("Настройки батареи") }
-                        }
+                    var p3ls by remember { mutableStateOf(com.ps3k.p3ls.P3ls.enabled(context)) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Switch(
+                            checked = p3ls,
+                            onCheckedChange = { p3ls = it; com.ps3k.p3ls.P3ls.setEnabled(context, it) },
+                        )
+                        Text("  Локальный сервер сети (P3LS, опыт)", fontSize = 13.sp)
                     }
                 }
             },
