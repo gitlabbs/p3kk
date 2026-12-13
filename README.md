@@ -123,7 +123,7 @@
 - [x] Сравнение 1.8.2 с 1.8 сделано (`docs/design/upstream-1.8.2.md`): 174 файла, почти всё — аркада Namco, голосовой чат, XMB Deep Space, переводы; общих исправлений ядра мало. Слияние целиком не нужно.
 - [x] Перенесено из 1.8.2 (пачка 4): кубическая карта с не нормализованными координатами больше не убивает игру (`texture_cache.h`); отмена связывания PPU-модулей при остановке игры (`PPUThread.cpp`, `link_cancelled`).
 - [ ] `parked_jump` (Ridge Racer 7) в нашем дереве отсутствует: решить, нужен ли механизм 1.8 с ограничением по серийным номерам 1.8.2.
-- [ ] Проверить построчно `sys_usbd.cpp`, `sys_process.cpp`, `System.cpp`, `cellPad.cpp`, `audio_utils.*`.
+- [x] Построчная проверка `sys_usbd.cpp`, `sys_process.cpp`, `System.cpp`, `cellPad.cpp`, `audio_utils.*` сделана (2026-12-13): только аркада и голосовой чат, не переносим (`docs/design/upstream-1.8.2.md`).
 - [x] Уже перенесено из 1.8: sceNp, np_handler, SPUThread notify_all, RSXZCULL, FragmentInterpreter.glsl.
 - [ ] Кандидаты, оставшиеся от 1.8: `try_compile`, ISO-загрузчик; `perf_monitor` у нас уже свой; правки под Mali не нужны.
 - [ ] Лицензии и README пересмотреть (новые файлы апстрима).
