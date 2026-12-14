@@ -5325,10 +5325,23 @@ u64 thread_ctrl::get_affinity_mask(thread_class group)
 				threshold = std::max(threshold, caps[core]);
 			}
 
-			// Anything within 25% of the fastest core counts as "fast", so a
-			// mid cluster (A715/A710) joins the prime core rather than being
-			// lumped in with the A510s.
-			threshold = threshold * 3 / 4;
+			// Fast = clearly above the slowest cluster. This used to be "within 25% of the
+			// fastest core", which on the Exynos 2200 (capacities 355 / A710 ? / 1024) left the
+			// A710 cluster outside, so "fast" was the single X2: with the alternative scheduler
+			// all six SPU threads and RSX were pinned to ONE core (device log 174245: five SPUs
+			// on cpu7 at once, 8 fps, menu unusable). Anything at least 1.5x the slowest core
+			// is a big or mid core.
+			u32 lowest_capacity = umax;
+
+			for (u32 core = 0; core < 64u; core++)
+			{
+				if (caps[core])
+				{
+					lowest_capacity = std::min(lowest_capacity, caps[core]);
+				}
+			}
+
+			threshold = lowest_capacity == umax ? threshold * 3 / 4 : std::min(threshold, lowest_capacity * 3 / 2);
 
 			// Cores that exist. process_affinity_mask is all 64 bits on Android (see
 			// get_thread_affinity_mask), and every bit past the last core lands in slow_mask below.
@@ -5388,6 +5401,21 @@ u64 thread_ctrl::get_affinity_mask(thread_class group)
 			const u64 spu_mask = (std::popcount(fast_mask & ~prime_mask) > 1)
 				? (fast_mask & ~prime_mask)
 				: fast_mask;
+
+			{
+				static const bool s_logged = [&]
+				{
+					std::string caps_text;
+					for (u32 core = 0; core < 64u; core++)
+					{
+						if (caps[core]) fmt::append(caps_text, "%scpu%u=%u", caps_text.empty() ? "" : " ", core, caps[core]);
+					}
+					sig_log.notice("Core classes: capacities [%s], threshold %u, fast mask 0x%x, prime 0x%x, SPU mask 0x%x, RSX mask 0x%x, helper mask 0x%x",
+						caps_text, threshold, fast_mask, prime_mask, (std::popcount(fast_mask & ~prime_mask) > 1) ? (fast_mask & ~prime_mask) : fast_mask, fast_mask, slow_mask & present_mask);
+					return true;
+				}();
+				static_cast<void>(s_logged);
+			}
 
 			switch (group)
 			{
