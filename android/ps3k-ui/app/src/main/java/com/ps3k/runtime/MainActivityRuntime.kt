@@ -2541,7 +2541,7 @@ open class MainActivityRuntime : ComponentActivity() {
 
         // ADPF CPU clock hint (experimental, default OFF): re-assert the saved state to native
         // before any game runs. Referencing NativeApp also loads the native lib (static init).
-        runCatching { com.ps3k.bridge.NativeApp.setAdpfEnabled(prefs.getBoolean("ui.adpf", false)) }
+        runCatching { com.ps3k.bridge.NativeApp.setAdpfEnabled(prefs.getBoolean("ui.adpf", true)) }
 
         // Defer asset copy + emucore init until setup is complete. On the
         // first-ever run, `systemDir` isn't picked yet at onCreate time —

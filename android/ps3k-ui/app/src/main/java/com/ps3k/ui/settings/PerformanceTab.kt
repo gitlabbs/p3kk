@@ -183,7 +183,7 @@ fun PerformanceTab(state: MutableState<Settings>) {
         // DVFS governor under-clocking emulation's bursty load. EXPERIMENTAL, default OFF.
         // No-op below API 33. Applied at launch (MainActivityRuntime) + live here.
         run {
-            val adpf = remember { androidx.compose.runtime.mutableStateOf(com.ps3k.runtime.MainActivityRuntime.prefs.getBoolean("ui.adpf", false)) }
+            val adpf = remember { androidx.compose.runtime.mutableStateOf(com.ps3k.runtime.MainActivityRuntime.prefs.getBoolean("ui.adpf", true)) }
             SegmentedRow(
                 label = str("perf.adpf.label"),
                 options = listOf(str("common.off"), str("common.on")),

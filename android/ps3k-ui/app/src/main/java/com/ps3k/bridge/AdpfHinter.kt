@@ -60,32 +60,56 @@ object AdpfHinter {
         sessionTid = 0
     }
 
+    // Boost mode. The log of build 22 shows the six SPU threads runnable 90% of the time but
+    // scheduled 50%: the limit is fast-core capacity, and a hint session on the RSX thread alone
+    // (the old behaviour) asks the OS for nothing for them. So the session now covers every
+    // emulation thread that matters (rsx::thread, the PPU threads, SPU[..]) and states a target
+    // far below what a frame needs. The platform reads "always late" and raises clocks and keeps
+    // the threads on the fast cores, which is the point; it costs heat, so the hint is dropped
+    // when the game is paused (setEnabled(false) / stop()).
+    private const val TARGET_NS = 8_000_000L
+    private val names = HashMap<Int, Boolean>()
+
+    private fun wantedTids(): IntArray {
+        val dir = java.io.File("/proc/self/task").listFiles() ?: return IntArray(0)
+        val out = ArrayList<Int>()
+        val alive = HashSet<Int>()
+        for (f in dir) {
+            val tid = f.name.toIntOrNull() ?: continue
+            alive.add(tid)
+            val want = names.getOrPut(tid) {
+                val comm = runCatching { java.io.File(f, "comm").readText().trim() }.getOrDefault("")
+                comm.startsWith("PPU[") || comm.startsWith("SPU[") || comm == "rsx::thread"
+            }
+            if (want) out.add(tid)
+        }
+        names.keys.retainAll(alive)
+        out.sort()
+        return out.take(MAX_TIDS).toIntArray()
+    }
+
+    private const val MAX_TIDS = 12
+    private var sessionTids: IntArray = IntArray(0)
+
     private fun tick(manager: PerformanceHintManager) {
-        val periodNs = PS3K.instance.getFramePeriodNs()
-        val workNs = PS3K.instance.getFrameWorkNs()
-        val tid = PS3K.instance.getRsxThreadTid()
+        // Wait for the game: the RSX thread exists only while one is running.
+        if (PS3K.instance.getRsxThreadTid() == 0) return
 
-        // 0 means the core has not measured a frame yet (or is too old to export this). Feeding
-        // that to the OS would be worse than staying quiet.
-        if (periodNs <= 0L || workNs <= 0L || tid == 0) return
+        val tids = wantedTids()
+        if (tids.isEmpty()) return
 
-        // Rebuild when the RSX thread changes: a session is bound to specific tids at creation,
-        // and after a restart the old ones are dead.
-        if (session == null || sessionTid != tid) {
+        if (session == null || !tids.contentEquals(sessionTids)) {
             runCatching { session?.close() }
-            session = runCatching {
-                manager.createHintSession(intArrayOf(tid), periodNs)
-            }.getOrNull()
-            sessionTid = tid
-            if (session == null) return
+            session = runCatching { manager.createHintSession(tids, TARGET_NS) }.getOrNull()
+            sessionTids = tids
+            com.ps3k.log.Ps3kLog.i("Adpf", "сессия подсказок: ${if (session != null) "создана" else "НЕ создана"}, потоков ${tids.size}")
+            val s = session ?: return
+            if (Build.VERSION.SDK_INT >= 35) {
+                runCatching { s.setPreferPowerEfficiency(false) }
+            }
         }
 
-        // Period first: reportActualWorkDuration is judged against the current target, so
-        // updating work against a stale target is what produces the over-boost this exists
-        // to avoid.
-        runCatching {
-            session?.updateTargetWorkDuration(periodNs)
-            session?.reportActualWorkDuration(workNs)
-        }
+        // Report twice the target every tick: the OS keeps boosting while we are "late".
+        runCatching { session?.reportActualWorkDuration(TARGET_NS * 2) }
     }
 }
