@@ -371,7 +371,31 @@ namespace
 
 		std::sort(rows.begin(), rows.end(), [](const row& a, const row& b) { return a.busy > b.busy; });
 
+		// What the game is doing, from the load alone: SPU cores kept busy (the emulated work) and
+		// SPU cores' worth of time spent waiting for a host core (the starvation). Thresholds come
+		// from the DOA5 logs: menus keep the SPUs under ~2.5 cores, a fight 4-5.
+		double spu_busy = 0.0, spu_wait = 0.0;
+
+		for (const auto& r : rows)
+		{
+			if (r.name.starts_with("SPU["))
+			{
+				spu_busy += r.busy / 100.0;
+				spu_wait += r.wait / 100.0;
+			}
+		}
+
+		const char* scene = spu_busy < 1.0 ? "idle/loading" : spu_busy < 2.5 ? "menu" : spu_busy < 3.5 ? "light game" : "heavy game (fight)";
+		static const char* s_scene_prev = "";
+
+		if (s_scene_prev != scene)
+		{
+			perf_log.notice("Scene: %s -> %s (SPU %.1f cores busy, %.1f cores waiting for a core)", *s_scene_prev ? s_scene_prev : "start", scene, spu_busy, spu_wait);
+			s_scene_prev = scene;
+		}
+
 		std::string out;
+		fmt::append(out, "[%s: SPU %.1f busy / %.1f wait] ", scene, spu_busy, spu_wait);
 		const usz n = std::min<usz>(rows.size(), 10);
 
 		for (usz i = 0; i < n; i++)
