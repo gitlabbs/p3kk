@@ -309,7 +309,19 @@ object ConfigDatabase {
         // range lock and a 16-byte compare-and-swap instead (RPCS3 PR #19568). An A/B: if the game
         // shows broken physics or hangs, delete this line. (RSX Profiler was on for the first log
         // and is now off: it is costly and the report was collected.)
-        "NPEB02203" to "Core:\n  Accurate SPU Reservations: false\n",
+        //
+        // 2026-12-15 "turbo" bundle for the same title, after the logs of builds 22-25: the SPU
+        // threads are runnable 90% of the time and scheduled 50% (4.7 of 6 SPUs executing in a
+        // fight), so the aim is less SPU work and no more host threads than fast cores.
+        //   SPU Block Size Mega ........ fewer dispatcher round trips (as Naughty Bear above)
+        //   SPU Verification off ....... one check less per block; the game ran clean with it on
+        //   Use Accurate DFMA off ...... PPU fused multiply-add without the slow exact path
+        //   Max SPURS Threads 4 ........ 4 SPU workers for the 4 fast cores (the console has 6)
+        //   Alternative scheduler ...... SPUs on the A710 cluster, RSX on all fast cores; usable
+        //                                since the capacity threshold fix (Core classes: line)
+        // Each one can be switched off for this game in the settings (the "ignored" list), so a
+        // regression can be bisected by hand; a hang or broken physics means start with Mega.
+        "NPEB02203" to "Core:\n  Accurate SPU Reservations: false\n  SPU Block Size: Mega\n  SPU Verification: false\n  Use Accurate DFMA: false\n  Max SPURS Threads: 4\n  Thread Scheduler Mode: RPCS3 Alternative Scheduler\n",
         // Same batch: native float16 on Xclipse, tried on Sonic only. A black screen with sound
         // means the driver compiler rejects it ("Xclipse: native float16 ... kept ON" in the log).
         "NPUB30442" to "Video:\n  Xclipse Native FP16: true\n",
