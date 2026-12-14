@@ -90,6 +90,20 @@ object AdpfHinter {
 
     private const val MAX_TIDS = 12
     private var sessionTids: IntArray = IntArray(0)
+    private var nextTryMs = 0L
+    private var diagLogged = false
+    private val niced = HashSet<Int>()
+
+    private fun log(msg: String) = com.ps3k.log.Ps3kLog.i("Adpf", msg)
+
+    /** One attempt; the exception text matters: build 24 only said "not created". */
+    private fun tryCreate(manager: PerformanceHintManager, tids: IntArray, targetNs: Long): PerformanceHintManager.Session? =
+        try {
+            manager.createHintSession(tids, targetNs)
+        } catch (e: Throwable) {
+            log("createHintSession(${tids.size} потоков, ${targetNs / 1000} мкс): исключение ${e.javaClass.simpleName}: ${e.message}")
+            null
+        }
 
     private fun tick(manager: PerformanceHintManager) {
         // Wait for the game: the RSX thread exists only while one is running.
@@ -98,12 +112,41 @@ object AdpfHinter {
         val tids = wantedTids()
         if (tids.isEmpty()) return
 
+        // Thread priority is a second lever that does not depend on the hint service: the OS
+        // keeps nice -8 threads ahead of the rest on the run queue. Logged with the read-back,
+        // because an app may not be allowed to lower nice at all.
+        for (tid in tids) {
+            if (niced.add(tid)) {
+                runCatching { android.os.Process.setThreadPriority(tid, -8) }
+                if (niced.size <= 3 || niced.size == tids.size) {
+                    log("приоритет tid $tid: запрошено -8, получено ${runCatching { android.os.Process.getThreadPriority(tid) }.getOrDefault(99)}")
+                }
+            }
+        }
+
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (session == null && now < nextTryMs) return
+
+        if (!diagLogged) {
+            diagLogged = true
+            log("SDK ${Build.VERSION.SDK_INT}, ${Build.MANUFACTURER} ${Build.MODEL}, preferredUpdateRate=${runCatching { manager.preferredUpdateRateNanos }.getOrDefault(-1L)} нс")
+        }
+
         if (session == null || !tids.contentEquals(sessionTids)) {
             runCatching { session?.close() }
-            session = runCatching { manager.createHintSession(tids, TARGET_NS) }.getOrNull()
+            // All threads first, then the RSX thread alone with a 60 fps target: which of the three
+            // the firmware accepts is itself worth knowing.
+            val rsx = PS3K.instance.getRsxThreadTid()
+            var s = tryCreate(manager, tids, TARGET_NS)
+            var how = "все ${tids.size} потоков"
+            if (s == null) { s = tryCreate(manager, intArrayOf(rsx), 16_666_666L); how = "только RSX" }
+            session = s
             sessionTids = tids
-            com.ps3k.log.Ps3kLog.i("Adpf", "сессия подсказок: ${if (session != null) "создана" else "НЕ создана"}, потоков ${tids.size}")
-            val s = session ?: return
+            log("сессия подсказок: ${if (s != null) "создана ($how)" else "НЕ создана"}")
+            if (s == null) {
+                nextTryMs = now + 15_000L
+                return
+            }
             if (Build.VERSION.SDK_INT >= 35) {
                 runCatching { s.setPreferPowerEfficiency(false) }
             }
