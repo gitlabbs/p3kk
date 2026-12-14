@@ -32,7 +32,29 @@ object AdpfHinter {
 
     private const val TICK_MS = 250L
 
+    private var appContext: Context? = null
+    private var nextHeatLogMs = 0L
+
+    /** Heat and power state, every 20 s: the app cannot read /sys/class/thermal, the framework can. */
+    private fun logHeat(now: Long) {
+        if (now < nextHeatLogMs) return
+        nextHeatLogMs = now + 20_000L
+        val ctx = appContext ?: return
+        val pm = ctx.getSystemService(android.os.PowerManager::class.java)
+        val status = runCatching { pm?.currentThermalStatus }.getOrDefault(-1)
+        val headroom = if (Build.VERSION.SDK_INT >= 30) runCatching { pm?.getThermalHeadroom(10) }.getOrNull() else null
+        val bat = runCatching {
+            ctx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        val temp = (bat?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1) / 10.0
+        val level = bat?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val plugged = (bat?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        log("нагрев: thermalStatus=$status (0 нет … 3 сильный, 4+ критический), headroom(10с)=${headroom ?: "н/д"}, " +
+            "энергосбережение=${runCatching { pm?.isPowerSaveMode }.getOrNull()}, батарея $level% ${temp}°C, зарядка=$plugged")
+    }
+
     fun setEnabled(context: Context, enabled: Boolean) {
+        appContext = context.applicationContext
         if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             stop()
             return
@@ -111,6 +133,8 @@ object AdpfHinter {
 
         val tids = wantedTids()
         if (tids.isEmpty()) return
+
+        logHeat(android.os.SystemClock.elapsedRealtime())
 
         // Thread priority is a second lever that does not depend on the hint service: the OS
         // keeps nice -8 threads ahead of the rest on the run queue. Logged with the read-back,
