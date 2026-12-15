@@ -7,6 +7,8 @@
 #include "util/cpu_stats.hpp"
 #include "util/sysinfo.hpp"
 #include "Utilities/Thread.h"
+#include "Emu/IdManager.h"
+#include "Emu/Cell/SPUThread.h"
 
 LOG_CHANNEL(perf_log, "PERF");
 
@@ -258,6 +260,101 @@ namespace
 // core. Per thread, over the interval: share of one core spent running, share spent runnable but
 // not scheduled (run-queue delay, from schedstat), and the core it last ran on. Names are the
 // thread names the emulator sets (PPU[..], SPU[..], rsx::thread, Shader/Compile workers).
+
+// Where the SPU time goes. Samples the guest PC of every running SPU thread 100 times a second and
+// counts it by 64-byte code window plus a hash of the window's bytes: SPURS loads different task
+// programs into the same local-store addresses, so the address alone does not tell programs apart.
+// The PC is only stored by compiled code at block exits, so this is coarse, but it ranks the hot
+// regions without changing what the SPU recompiler emits (and so without touching its cache).
+// Reported with the Threads line, then reset.
+#include <thread>
+#include <mutex>
+#include <unordered_map>
+#include <atomic>
+namespace
+{
+	std::mutex s_spu_prof_mutex;
+	std::unordered_map<u64, u32> s_spu_prof_counts; // (fingerprint << 20 | window) -> samples
+	u32 s_spu_prof_total = 0;
+	u32 s_spu_prof_idle = 0;
+	std::atomic<bool> s_spu_prof_started{false};
+
+	void ps3k_spu_prof_start()
+	{
+		if (s_spu_prof_started.exchange(true))
+		{
+			return;
+		}
+
+		std::thread([]
+		{
+			for (;; std::this_thread::sleep_for(std::chrono::milliseconds(10)))
+			{
+				std::unordered_map<u64, u32> local;
+				u32 total = 0, idle = 0;
+
+				idm::select<named_thread<spu_thread>>([&](u32, spu_thread& spu)
+				{
+					const auto state = +spu.state;
+					total++;
+
+					if (state & (cpu_flag::wait + cpu_flag::stop + cpu_flag::exit + cpu_flag::pause + cpu_flag::suspend))
+					{
+						idle++;
+						return;
+					}
+
+					const u32 window = spu.pc & 0x3ffc0;
+					u64 h = 0xcbf29ce484222325ull;
+					const u8* p = spu.ls + window;
+					for (u32 i = 0; i < 64; i++)
+					{
+						h = (h ^ p[i]) * 0x100000001b3ull;
+					}
+
+					local[(h << 20) | window]++;
+				});
+
+				std::lock_guard lock(s_spu_prof_mutex);
+				for (const auto& [k, v] : local) s_spu_prof_counts[k] += v;
+				s_spu_prof_total += total;
+				s_spu_prof_idle += idle;
+			}
+		}).detach();
+	}
+
+	std::string ps3k_spu_prof_report()
+	{
+		ps3k_spu_prof_start();
+
+		std::unordered_map<u64, u32> counts;
+		u32 total, idle;
+		{
+			std::lock_guard lock(s_spu_prof_mutex);
+			counts.swap(s_spu_prof_counts);
+			total = std::exchange(s_spu_prof_total, 0);
+			idle = std::exchange(s_spu_prof_idle, 0);
+		}
+
+		if (!total)
+		{
+			return {};
+		}
+
+		std::vector<std::pair<u32, u64>> top;
+		u32 running = 0;
+		for (const auto& [k, v] : counts) { top.emplace_back(v, k); running += v; }
+		std::sort(top.rbegin(), top.rend());
+
+		std::string out = fmt::format("running %u%% of SPU-samples, not running %u%%;", running * 100 / total, idle * 100 / total);
+		for (usz i = 0; i < top.size() && i < 12; i++)
+		{
+			out += fmt::format(" [pc 0x%05x fp %06x: %u%%]", top[i].second & 0xfffff, (top[i].second >> 20) & 0xffffff, top[i].first * 100 / std::max(running, 1u));
+		}
+		return out;
+	}
+}
+
 namespace
 {
 	struct ps3k_thread_sample
@@ -710,6 +807,10 @@ void perf_monitor::operator()()
 				if (const std::string threads = ps3k_thread_report(get_system_time()); !threads.empty())
 				{
 					perf_log.notice("Threads: %s", threads);
+				}
+				if (const std::string spus = ps3k_spu_prof_report(); !spus.empty())
+				{
+					perf_log.notice("SPUHot: %s", spus);
 				}
 				if (const std::string clocks = ps3k_clock_report(); !clocks.empty())
 				{
