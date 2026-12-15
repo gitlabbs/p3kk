@@ -116,6 +116,9 @@ object AdpfHinter {
     private var diagLogged = false
     private val niced = HashSet<Int>()
 
+    private fun isPpuMain(tid: Int): Boolean =
+        runCatching { java.io.File("/proc/self/task/$tid/comm").readText().trim().startsWith("PPU[0x1000000]") }.getOrDefault(false)
+
     private fun log(msg: String) = com.ps3k.log.Ps3kLog.i("Adpf", msg)
 
     /** One attempt; the exception text matters: build 24 only said "not created". */
@@ -141,9 +144,12 @@ object AdpfHinter {
         // because an app may not be allowed to lower nice at all.
         for (tid in tids) {
             if (niced.add(tid)) {
-                runCatching { android.os.Process.setThreadPriority(tid, -8) }
+                // RSX and the PPU main thread gate the frame: a notch above the SPUs, which now share
+                // their cores.
+                val wantNice = if (tid == PS3K.instance.getRsxThreadTid() || isPpuMain(tid)) -12 else -8
+                runCatching { android.os.Process.setThreadPriority(tid, wantNice) }
                 if (niced.size <= 3 || niced.size == tids.size) {
-                    log("приоритет tid $tid: запрошено -8, получено ${runCatching { android.os.Process.getThreadPriority(tid) }.getOrDefault(99)}")
+                    log("приоритет tid $tid: запрошено $wantNice, получено ${runCatching { android.os.Process.getThreadPriority(tid) }.getOrDefault(99)}")
                 }
             }
         }

@@ -5398,7 +5398,12 @@ u64 thread_ctrl::get_affinity_mask(thread_class group)
 				}
 			}
 
-			const u64 spu_mask = (std::popcount(fast_mask & ~prime_mask) > 1)
+			// SPUs share the whole fast cluster, the prime core included, unless the mid cluster
+			// alone is wide enough for them (more than 3 cores). Device log 120446 (Exynos 2200,
+			// DOA5, SPUs on the three A710 only): 2.6 cores of SPU work running and 2.4 more cores'
+			// worth waiting for one, the A710s at 87% while the X2 sat at about 60% with RSX and
+			// PPU alone. RSX keeps the same mask and runs at a better priority (AdpfHinter).
+			const u64 spu_mask = (std::popcount(fast_mask & ~prime_mask) > 3)
 				? (fast_mask & ~prime_mask)
 				: fast_mask;
 
@@ -5411,7 +5416,7 @@ u64 thread_ctrl::get_affinity_mask(thread_class group)
 						if (caps[core]) fmt::append(caps_text, "%scpu%u=%u", caps_text.empty() ? "" : " ", core, caps[core]);
 					}
 					sig_log.notice("Core classes: capacities [%s], threshold %u, fast mask 0x%x, prime 0x%x, SPU mask 0x%x, RSX mask 0x%x, helper mask 0x%x",
-						caps_text, threshold, fast_mask, prime_mask, (std::popcount(fast_mask & ~prime_mask) > 1) ? (fast_mask & ~prime_mask) : fast_mask, fast_mask, slow_mask & present_mask);
+						caps_text, threshold, fast_mask, prime_mask, (std::popcount(fast_mask & ~prime_mask) > 3) ? (fast_mask & ~prime_mask) : fast_mask, fast_mask, slow_mask & present_mask);
 					return true;
 				}();
 				static_cast<void>(s_logged);
