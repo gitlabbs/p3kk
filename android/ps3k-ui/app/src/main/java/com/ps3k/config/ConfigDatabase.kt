@@ -323,7 +323,10 @@ object ConfigDatabase {
         // size=0xffff)" in mainCellSpursKernel at 0x01874: SPURS reloads kernels into the same
         // local-store addresses, which is exactly what Verification exists to notice. Do not put
         // either back for this title.
-        "NPEB02203" to "Core:\n  Accurate SPU Reservations: false\n  Use Accurate DFMA: false\n  Max SPURS Threads: 4\n  Thread Scheduler Mode: RPCS3 Alternative Scheduler\n",
+        // Block Size and Verification are written back to the stock values on purpose: build 27 put
+        // Mega / false into this title's file, and applyLocalOverrides only appends what differs, so
+        // deleting them from this list left them in effect (log 112857, build 28, same crash).
+        "NPEB02203" to "Core:\n  Accurate SPU Reservations: false\n  Use Accurate DFMA: false\n  Max SPURS Threads: 4\n  Thread Scheduler Mode: RPCS3 Alternative Scheduler\n  SPU Block Size: Safe\n  SPU Verification: true\n",
         // Same batch: native float16 on Xclipse, tried on Sonic only. A black screen with sound
         // means the driver compiler rejects it ("Xclipse: native float16 ... kept ON" in the log).
         "NPUB30442" to "Video:\n  Xclipse Native FP16: true\n",
