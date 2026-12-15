@@ -312,16 +312,18 @@ object ConfigDatabase {
         //
         // 2026-12-15 "turbo" bundle for the same title, after the logs of builds 22-25: the SPU
         // threads are runnable 90% of the time and scheduled 50% (4.7 of 6 SPUs executing in a
-        // fight), so the aim is less SPU work and no more host threads than fast cores.
-        //   SPU Block Size Mega ........ fewer dispatcher round trips (as Naughty Bear above)
-        //   SPU Verification off ....... one check less per block; the game ran clean with it on
-        //   Use Accurate DFMA off ...... PPU fused multiply-add without the slow exact path
+        // fight), so the aim is less host contention: no more SPU threads than fast cores.
         //   Max SPURS Threads 4 ........ 4 SPU workers for the 4 fast cores (the console has 6)
-        //   Alternative scheduler ...... SPUs on the A710 cluster, RSX on all fast cores; usable
-        //                                since the capacity threshold fix (Core classes: line)
-        // Each one can be switched off for this game in the settings (the "ignored" list), so a
-        // regression can be bisected by hand; a hang or broken physics means start with Mega.
-        "NPEB02203" to "Core:\n  Accurate SPU Reservations: false\n  SPU Block Size: Mega\n  SPU Verification: false\n  Use Accurate DFMA: false\n  Max SPURS Threads: 4\n  Thread Scheduler Mode: RPCS3 Alternative Scheduler\n",
+        //   Alternative scheduler ...... SPUs on the A710 cluster, RSX on all fast cores (the
+        //                                Core classes: line shows the masks)
+        //   Use Accurate DFMA off ...... PPU fused multiply-add without the slow exact path
+        // TRIED AND REMOVED the same day (build 27, log 110715): SPU Block Size Mega and SPU
+        // Verification off. The SPU LLVM compiler sat at 99% of a core for 18 minutes on Mega's
+        // giant blocks, and the first SPURS workload switch died with "Unknown command (cmd=0x1,
+        // size=0xffff)" in mainCellSpursKernel at 0x01874: SPURS reloads kernels into the same
+        // local-store addresses, which is exactly what Verification exists to notice. Do not put
+        // either back for this title.
+        "NPEB02203" to "Core:\n  Accurate SPU Reservations: false\n  Use Accurate DFMA: false\n  Max SPURS Threads: 4\n  Thread Scheduler Mode: RPCS3 Alternative Scheduler\n",
         // Same batch: native float16 on Xclipse, tried on Sonic only. A black screen with sound
         // means the driver compiler rejects it ("Xclipse: native float16 ... kept ON" in the log).
         "NPUB30442" to "Video:\n  Xclipse Native FP16: true\n",
