@@ -11,6 +11,7 @@
 #include "Emu/RSX/rsx_profiler.h"
 #include "vkutils/gpu_timer.h"
 #include "p3fg/p3fg.h"
+#include "ZeroFG/VKZeroFG.h"
 
 #include "upscalers/bilinear_pass.hpp"
 #include "upscalers/fsr_pass.h"
@@ -63,6 +64,103 @@ namespace
 	}
 }
 
+void VKGSRender::zerofg_update_authority()
+{
+#if defined(ANDROID)
+	const bool wanted = zerofg_wanted();
+	VKZeroFG::SetUserSettings(wanted, zerofg_multiplier());
+
+	auto* wsi = dynamic_cast<vk::swapchain_WSI*>(m_swapchain.get());
+	if (!wsi || swapchain_unavailable || m_zerofg_handoff_reinit)
+	{
+		// A rebuild is under way; reinitialize_swapchain deals with ZeroFG's side of it.
+		return;
+	}
+
+	// ARMSX3: ZeroFG's device B exists only while ZeroFG is on. Switched on in game, it comes up here, before
+	// the swapchain is rebuilt for it below. Switched off, it goes once the window is this renderer's again:
+	// the swapchain rebuilt without ZeroFG and nothing connected, so no frame of this or an earlier flip
+	// still feeds it (the release also waits for this device to go idle).
+	if (wanted)
+	{
+		VKZeroFG::BringUpForSetting();
+	}
+	else if (m_swapchain_zerofg == wanted && !wsi->is_offscreen() && !VKZeroFG::Connected())
+	{
+		VKZeroFG::ReleaseForSetting();
+	}
+
+	if (m_swapchain_zerofg != wanted)
+	{
+		// ZeroFG was switched on or off in game, and the swapchain was built for the other state: its
+		// images lack TRANSFER_SRC when built with ZeroFG off, so nothing could be captured (this is
+		// why switching it back on never armed). ZeroFG leaves the window first, then the swapchain is
+		// rebuilt (reinitialize_swapchain sets m_swapchain_zerofg); the next flip offers the window again.
+		if (VKZeroFG::Connected())
+		{
+			VKZeroFG::DisconnectSurface();
+		}
+
+		if (wsi->is_offscreen())
+		{
+			wsi->set_offscreen(false);
+		}
+
+		swapchain_unavailable = true;
+		return;
+	}
+
+	const bool failed = VKZeroFG::ReconnectRequested();
+
+	if (failed || (VKZeroFG::Connected() && (!wanted || VKZeroFG::ModeChanged() || VKZeroFG::CaptureChanged())))
+	{
+		// The presenter gave the window back, or ZeroFG was switched off (or to another engine) in
+		// game, or the output path changed what kind of frame it gets (CaptureChanged: a new connection
+		// generates at the new kind's size): take it off the window, and give this renderer a real
+		// swapchain on the surface again. CanConnect offers the window again on a later flip.
+		if (failed)
+		{
+			VKZeroFG::FailOpen();
+		}
+		else
+		{
+			VKZeroFG::DisconnectSurface();
+		}
+
+		if (wsi->is_offscreen())
+		{
+			wsi->set_offscreen(false);
+			swapchain_unavailable = true;
+		}
+	}
+	else if (!wsi->is_offscreen() && wanted && VKZeroFG::CanConnect() &&
+		(m_swapchain->supports_automatic_wm_reports() ||
+			(m_swapchain_dims.width == m_frame->client_width() + 0u &&
+				m_swapchain_dims.height == m_frame->client_height() + 0u)))
+	{
+		// Only on a swapchain that matches the window. Right after a rotation the window has its new
+		// size but the swapchain still has the old one (the size check in flip, below this call,
+		// rebuilds it): connected then, the presenter took the old size, the game's next frames did
+		// not fit it (invalid_geometry), and it gave the window back, one of its three fail-opens.
+		VKZeroFG::OutputSurface output;
+		output.window = std::get<ANativeWindow*>(m_frame->handle());
+		output.surface = wsi->get_surface();
+		output.width = m_swapchain->get_width();
+		output.height = m_swapchain->get_height();
+		output.format = m_swapchain->get_surface_format();
+		VKZeroFG::ConnectSurface(output);
+	}
+	else if (!wsi->is_offscreen() && VKZeroFG::OwnsOutput() && VKZeroFG::MainSurfaceHandoffPending())
+	{
+		// The swapchain goes, the surface stays for ZeroFG's presenter. Rebuilt as offscreen images
+		// by reinitialize_swapchain (which drains the device first); ZeroFG is told once that is done.
+		wsi->set_offscreen(true);
+		m_zerofg_handoff_reinit = true;
+		swapchain_unavailable = true;
+	}
+#endif
+}
+
 bool VKGSRender::reinitialize_swapchain()
 {
 	// Never rebuild a swapchain on a lost device.
@@ -82,8 +180,29 @@ bool VKGSRender::reinitialize_swapchain()
 		return false;
 	}
 
+	// Пересоздание, пока ZeroFG держит окно (изменение размера, поворот, новое окно): его показ идёт на
+	// поверхности, вокруг которой это пересоздаёт, поэтому он уходит первым, а рендерер возвращается к
+	// настоящему swapchain. Следующий flip снова предлагает окно (zerofg_update_authority). Сама
+	// передача окна тоже пересоздание, но такое, что должно кончиться внеэкранным.
+	if (auto* zerofg_wsi = dynamic_cast<vk::swapchain_WSI*>(m_swapchain.get());
+		zerofg_wsi && zerofg_wsi->is_offscreen() && !m_zerofg_handoff_reinit)
+	{
+		VKZeroFG::DisconnectSurface();
+		zerofg_wsi->set_offscreen(false);
+
+		// Внеэкранные образы не узнают, что окно заменили; настоящий swapchain узнаёт сбоем, и к тому
+		// времени пересоздавать нужно поверхность.
+		if (m_display_epoch != m_frame->display_epoch())
+		{
+			m_surface_lost = true;
+		}
+	}
+
 	if (m_surface_lost)
 	{
+		// ZeroFG мог остаться на поверхности, которую сейчас уничтожат.
+		VKZeroFG::DisconnectSurface();
+
 		// Not while the emulator is stopping. Leaving a game closes its screen, so Android destroys
 		// the window while the renderer is still drawing its last frames, and the surface is lost
 		// mid-stop. handle() cannot wait for a new window then and hands back the one it already
@@ -214,6 +333,7 @@ bool VKGSRender::reinitialize_swapchain()
 	m_current_queue_index = 0;
 	m_frame_context_storage.clear();
 
+	m_swapchain_zerofg = zerofg_wanted();
 	m_swapchain_prerotation = !g_cfg.video.disable_swapchain_prerotation;
 
 	// Rebuild swapchain. Old swapchain destruction is handled by the init_swapchain call
@@ -221,6 +341,18 @@ bool VKGSRender::reinitialize_swapchain()
 	{
 		rsx_log.warning("Swapchain initialization failed. Request ignored [%dx%d]", m_swapchain_dims.width, m_swapchain_dims.height);
 		swapchain_unavailable = true;
+
+		if (m_zerofg_handoff_reinit)
+		{
+			// Внеэкранные образы не удалось создать: ZeroFG уходит, повтор строит настоящий swapchain.
+			m_zerofg_handoff_reinit = false;
+			VKZeroFG::DisconnectSurface();
+
+			if (auto* zerofg_wsi = dynamic_cast<vk::swapchain_WSI*>(m_swapchain.get()))
+			{
+				zerofg_wsi->set_offscreen(false);
+			}
+		}
 
 		// Distinguish "no usable window right now" from "the VkSurfaceKHR is dead". Retrying
 		// against a dead surface queries the same dead handle forever; the block at the top of
@@ -296,6 +428,17 @@ bool VKGSRender::reinitialize_swapchain()
 	swapchain_unavailable = false;
 	should_reinitialize_swapchain = false;
 	m_vsync_mode = g_cfg.video.vsync;
+
+	if (m_zerofg_handoff_reinit)
+	{
+		// Окно свободно от swapchain этого рендерера: его берёт показ ZeroFG.
+		m_zerofg_handoff_reinit = false;
+
+		if (m_swapchain->is_offscreen())
+		{
+			VKZeroFG::MainSurfaceReleasedByA();
+		}
+	}
 
 	return true;
 }
@@ -522,12 +665,31 @@ void VKGSRender::queue_swap_request()
 		m_swapchain->end_frame(*m_current_command_buffer, m_current_frame->present_image);
 		if (rsx::prof::enabled()) [[unlikely]] rsx::prof::g_flush_sites[14]++; close_and_submit_command_buffer();
 	}
+	else if (m_swapchain->is_offscreen())
+	{
+		// Окно у ZeroFG. Ничего не получено от показывающего движка, ждать и сигналить семафор нечего;
+		// кадр закрывает только собственный fence.
+		if (rsx::prof::enabled()) [[unlikely]] rsx::prof::g_flush_sites[14]++; close_and_submit_command_buffer();
+	}
 	else
 	{
 		if (rsx::prof::enabled()) [[unlikely]] rsx::prof::g_flush_sites[15]++; close_and_submit_command_buffer(nullptr,
 			m_current_frame->acquire_signal_semaphore,
 			m_current_frame->present_wait_semaphore,
 			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT);
+	}
+
+	if (m_zerofg_captured)
+	{
+		// ZeroFG копирует кадр из промежуточного образа отдельной отправкой на этой же очереди «после
+		// кадра». При многопоточном RSX отправка этого кадра может ещё лежать у offloader, поэтому сначала
+		// ждём, пока она дойдёт до очереди (present() делает то же перед показом). ZeroFG берёт
+		// блокировку, которую остальные берут вокруг своих отправок, только на отправку: публикация
+		// может ждать буферы ZeroFG (обратное давление источника), и держать при этом должен только
+		// этот поток, а не каждый, кто отправляет.
+		m_zerofg_captured = false;
+		m_current_frame->swap_command_buffer->flush();
+		VKZeroFG::PublishCapturedFrame();
 	}
 
 	// Set up a present request for this frame as well
@@ -963,6 +1125,9 @@ bool VKGSRender::present_frame_impl(const rsx::display_flip_info_t& info)
 			timer.reset();
 		}
 	}
+
+	// ZeroFG (Main Surface Authority): кто держит окно на этом flip. Ниже может потребоваться пересоздание.
+	zerofg_update_authority();
 
 	// Check swapchain condition/status
 	if (!m_swapchain->supports_automatic_wm_reports())
@@ -1651,6 +1816,60 @@ bool VKGSRender::present_frame_impl(const rsx::display_flip_info_t& info)
 #endif
 	}
 
+	// ZeroFG takes the game's own image, at the game's size, on the plain output path: no calibration
+	// pass, no stereo or Cardboard, and a blit upscaler (bilinear or nearest), which its Post repeats
+	// when it scales the frame into the same area. Generating from the upscaled screen instead cost
+	// the ratio of the two sizes (a 1280x720 game on a 2560x1200 window: 3.3x the pixels) for no
+	// detail the game drew. RPCS3's overlays go apart then (zerofg_overlay_layer below). The other
+	// output paths keep handing it the finished screen. Pre-rotation does not matter here: the game's
+	// image and the layer are upright, and ZeroFG's presenter turns its own output.
+	const output_scaling_mode zerofg_scaling = g_cfg.video.output_scaling.get();
+	// SGSR too: the Post runs the same shaders, compiled from the same sources, on every output, Real and generated.
+	u32 zerofg_upscaler = 0;
+#ifdef __ANDROID__
+	if (zerofg_scaling == output_scaling_mode::sgsr)
+		zerofg_upscaler = 1;
+	else if (zerofg_scaling == output_scaling_mode::sgsr_edge)
+		zerofg_upscaler = 2;
+#endif
+	VKZeroFG::GameFrame::OutputPath zerofg_output_path;
+	zerofg_output_path.gamma = avconfig.gamma;
+	zerofg_output_path.full_rgb = g_cfg.video.full_rgb_range_output.get();
+	zerofg_output_path.stereo = avconfig.stereo_enabled;
+	zerofg_output_path.cardboard = cardboard_on;
+	zerofg_output_path.has_game_image = image_to_flip != nullptr;
+	zerofg_output_path.scaler = static_cast<u32>(zerofg_scaling);
+	zerofg_output_path.scaler_supported = zerofg_scaling == output_scaling_mode::bilinear ||
+		zerofg_scaling == output_scaling_mode::nearest || zerofg_upscaler != 0;
+	// The game's gamma and the limited RGB range stay on the game's image in mono: the Post repeats the renderer's
+	// video-out calibration (VideoOutCalibrationPass.glsl) on every output. That pass samples linearly and skips SGSR
+	// (FSR alone runs before it, and FSR is not a scaler the Post has), so a calibrated frame goes to the Post as
+	// linear and without the upscaler, the way the renderer would have drawn it.
+	const bool zerofg_calibrated = !zerofg_output_path.full_rgb || !rsx::fcmp(zerofg_output_path.gamma, 1.f);
+	if (zerofg_calibrated)
+		zerofg_upscaler = 0;
+	const bool zerofg_game_path = !zerofg_output_path.cardboard && !zerofg_output_path.stereo &&
+		zerofg_output_path.scaler_supported;
+	const bool zerofg_game_frame = zerofg_output_path.has_game_image && zerofg_game_path;
+	// The game's picture size on that path, also for a present without a game image (a boot screen,
+	// handed over finished): the output resolution at the resolution scale, which the game's image
+	// will have. ZeroFG never generates past it (GameFrame::game_width).
+	u32 zerofg_game_w = 0;
+	u32 zerofg_game_h = 0;
+	const u32 zerofg_game_scale = zerofg_game_path ? static_cast<u32>(g_cfg.video.resolution_scale_percent) : 0;
+	if (zerofg_game_path)
+	{
+		if (image_to_flip)
+			std::tie(zerofg_game_w, zerofg_game_h) = std::make_tuple(buffer_width, buffer_height);
+		else
+			std::tie(zerofg_game_w, zerofg_game_h) = rsx::apply_resolution_scale<true>(
+				RSX(m_ctx)->resolution_scaling_config, static_cast<u16>(buffer_width), static_cast<u16>(buffer_height));
+	}
+	// ... and while its presenter owns the window, this renderer's offscreen image reaches no screen:
+	// nothing is cleared, scaled or drawn into it then (a frame dump still gets it whole).
+	const bool zerofg_screen_unused = zerofg_game_frame && m_swapchain->is_offscreen() && VKZeroFG::OwnsOutput() &&
+		VKZeroFG::WantsFrames() && !m_frame_dump.take_screen;
+
 	// Coverage, not just inset.
 	//
 	// target_layout is now UNDEFINED on the WSI path, so any pixel the blit does not write is
@@ -1668,7 +1887,7 @@ bool VKGSRender::present_frame_impl(const rsx::display_flip_info_t& info)
 	// window where m_swapchain_dims lags the actual image size (Android rotation, a WSI
 	// currentExtent override). Exact-fit and stretch_to_display_area cases are unaffected, so the
 	// extra clear costs nothing in the normal path.
-	if ((!image_to_flip || cardboard_on || aspect_ratio.x1 || aspect_ratio.y1 ||
+	if (!zerofg_screen_unused && (!image_to_flip || cardboard_on || aspect_ratio.x1 || aspect_ratio.y1 ||
 		u32(aspect_ratio.x2) < m_swapchain->get_width() ||
 		u32(aspect_ratio.y2) < m_swapchain->get_height()))
 	{
@@ -1820,7 +2039,7 @@ bool VKGSRender::present_frame_impl(const rsx::display_flip_info_t& info)
 
 		direct_fbo->release();
 	}
-	else if (image_to_flip)
+	else if (image_to_flip && !zerofg_screen_unused)
 	{
 		const bool use_full_rgb_range_output = g_cfg.video.full_rgb_range_output.get();
 
@@ -1906,6 +2125,8 @@ bool VKGSRender::present_frame_impl(const rsx::display_flip_info_t& info)
 
 	if (g_cfg.video.debug_overlay || has_overlay)
 	{
+		// У неиспользуемого экрана оверлеев нет: они идут на слой ZeroFG, который их там и рисует.
+		if (!zerofg_screen_unused)
 		{
 			if (target_layout != VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
 			{
@@ -1999,6 +2220,140 @@ bool VKGSRender::present_frame_impl(const rsx::display_flip_info_t& info)
 				vertex_cache_hit_count, info.stats.vertex_cache_request_count, vertex_cache_hit_ratio,
 				program_cache_ellided, program_cache_lookups, program_cache_ellision_rate)
 			);
+		}
+	}
+
+	// ZeroFG takes the game's own image on the same plain path (zerofg_game_frame), with RPCS3's
+	// overlays (performance overlay, dialogs, trophies) on a layer of their own its Post lays over
+	// every output, Real and generated, sharp and never interpolated. On the other paths it takes this
+	// image, the finished screen with the overlays on it. Either way the Post puts the frame back where
+	// this present drew it.
+	//
+	// NOT only once it owns the window. ZeroFG counts the game's frames (NoteSourceFrame) and qualifies
+	// their cadence while this renderer still presents on a real swapchain; only then does it accept
+	// frames, take the window and have this renderer go offscreen. Gating this on is_offscreen() waited
+	// for a handoff that needs these very calls, and ZeroFG never armed.
+	{
+		VKZeroFG::NoteSourceFrame();
+
+		if (VKZeroFG::WantsFrames() && zerofg_game_frame)
+		{
+			VKZeroFG::GameFrame zerofg_frame;
+
+			if (has_overlay)
+			{
+				// The overlays over black (P, top half) and over white (W, bottom half): P is their colour
+				// weighted by their coverage and W - P what they leave of the picture under them, all the
+				// Post needs (P + frame * (W - P)) through ZeroFG's 10-bit handoff, whose alpha has two
+				// bits. Stepped here only when the screen above did not draw them.
+				const u32 layer_w = m_swapchain_dims.width;
+				const u32 layer_h = m_swapchain_dims.height;
+				constexpr VkFormat layer_format = VK_FORMAT_R8G8B8A8_UNORM;
+
+				if (m_zerofg_overlay_layer && (m_zerofg_overlay_layer->width() != layer_w || m_zerofg_overlay_layer->height() != layer_h * 2))
+				{
+					vk::remove_framebuffers_with_image(m_zerofg_overlay_layer.get());
+					vk::get_resource_manager()->dispose(m_zerofg_overlay_layer);
+				}
+
+				if (!m_zerofg_overlay_layer)
+				{
+					m_zerofg_overlay_layer = std::make_unique<vk::image>(*m_device, m_device->get_memory_mapping().device_local, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+						VK_IMAGE_TYPE_2D, layer_format, layer_w, layer_h * 2, 1, 1, 1, VK_SAMPLE_COUNT_1_BIT,
+						VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+						0, VMM_ALLOCATION_POOL_SYSTEM);
+				}
+
+				vk::image* const layer = m_zerofg_overlay_layer.get();
+
+				// All of it black, then the bottom half white inside the render pass the overlays draw in.
+				layer->change_layout(*m_current_command_buffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+				const VkClearColorValue black {};
+				const VkImageSubresourceRange whole = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+				vkCmdClearColorImage(*m_current_command_buffer, layer->value, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &whole);
+				layer->change_layout(*m_current_command_buffer, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+
+				const VkRenderPass layer_pass = vk::get_renderpass(*m_device, vk::get_renderpass_key(layer_format));
+				ensure(layer_pass != VK_NULL_HANDLE);
+				vk::framebuffer_holder* layer_fbo = vk::get_framebuffer(*m_device, layer_w, layer_h * 2, VK_FALSE, layer_pass, { layer });
+				layer_fbo->add_ref();
+
+				vk::get_overlay_pass<vk::attachment_clear_pass>()->run(*m_current_command_buffer, layer_fbo,
+					VkRect2D{ { 0, s32(layer_h) }, { layer_w, layer_h } }, 0xF0, color4f(1.f, 1.f, 1.f, 1.f), layer_pass);
+
+				{
+					auto ui_renderer = vk::get_overlay_pass<vk::ui_overlay_renderer>();
+					std::lock_guard lock(*overlay_manager);
+
+					const areau game_area = areau(aspect_ratio);
+					for (const auto& view : overlay_manager->get_views())
+					{
+						for (u32 plane = 0; plane < 2; ++plane)
+						{
+							const u32 top = plane * layer_h;
+							const areau area = view->use_window_space ? areau{ 0, top, layer_w, top + layer_h }
+								: areau{ game_area.x1, game_area.y1 + top, game_area.x2, game_area.y2 + top };
+							ui_renderer->run(*m_current_command_buffer, area, layer_fbo, layer_pass, m_texture_upload_buffer_ring_info,
+								*view.get(), plane == 1 && zerofg_screen_unused);
+						}
+					}
+				}
+
+				layer_fbo->release();
+				layer->change_layout(*m_current_command_buffer, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+
+				zerofg_frame.overlay = layer->value;
+				zerofg_frame.overlay_width = layer_w;
+				zerofg_frame.overlay_height = layer_h;
+			}
+
+			// The game's picture, the part the blit above takes, and where it draws it.
+			image_to_flip->push_layout(*m_current_command_buffer, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+			zerofg_frame.image = image_to_flip->value;
+			zerofg_frame.src[2] = static_cast<s32>(buffer_width);
+			zerofg_frame.src[3] = static_cast<s32>(buffer_height);
+			zerofg_frame.draw[0] = static_cast<float>(aspect_ratio.x1);
+			zerofg_frame.draw[1] = static_cast<float>(aspect_ratio.y1);
+			zerofg_frame.draw[2] = static_cast<float>(aspect_ratio.x2);
+			zerofg_frame.draw[3] = static_cast<float>(aspect_ratio.y2);
+			zerofg_frame.linear = zerofg_calibrated || zerofg_scaling != output_scaling_mode::nearest;
+			zerofg_frame.upscaler = zerofg_upscaler;
+			// As sgsr_pass.cpp: Qualcomm's edge_sharpness is 0..2, one percent of the slider worth 0.01.
+			zerofg_frame.upscaler_sharpness = g_cfg.video.sgsr_sharpening_intensity * 0.01f;
+			zerofg_frame.game_width = zerofg_game_w;
+			zerofg_frame.game_height = zerofg_game_h;
+			zerofg_frame.resolution_scale = zerofg_game_scale;
+			zerofg_frame.output_path = zerofg_output_path;
+			zerofg_frame.output_width = m_swapchain_dims.width;
+			zerofg_frame.output_height = m_swapchain_dims.height;
+			VKZeroFG::CaptureGameFrame(*m_current_command_buffer, zerofg_frame);
+			image_to_flip->pop_layout(*m_current_command_buffer);
+			m_zerofg_captured = true;
+		}
+		// A real swapchain's image can be read only if it was made with TRANSFER_SRC (swapchain.cpp).
+		else if (VKZeroFG::WantsFrames() && (m_swapchain->is_offscreen() || vk::g_swapchain_transfer_src))
+		{
+			vk::change_image_layout(*m_current_command_buffer, target_image, target_layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, subresource_range);
+			target_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+
+			const s32 screen_w = static_cast<s32>(m_swapchain_dims.width);
+			const s32 screen_h = static_cast<s32>(m_swapchain_dims.height);
+
+			VKZeroFG::GameFrame zerofg_frame;
+			zerofg_frame.image = target_image;
+			zerofg_frame.src[2] = screen_w;
+			zerofg_frame.src[3] = screen_h;
+			zerofg_frame.draw[2] = static_cast<float>(screen_w);
+			zerofg_frame.draw[3] = static_cast<float>(screen_h);
+			zerofg_frame.linear = true;
+			zerofg_frame.game_width = zerofg_game_w;
+			zerofg_frame.game_height = zerofg_game_h;
+			zerofg_frame.resolution_scale = zerofg_game_scale;
+			zerofg_frame.output_path = zerofg_output_path;
+			zerofg_frame.output_width = m_swapchain_dims.width;
+			zerofg_frame.output_height = m_swapchain_dims.height;
+			VKZeroFG::CaptureGameFrame(*m_current_command_buffer, zerofg_frame);
+			m_zerofg_captured = true;
 		}
 	}
 
