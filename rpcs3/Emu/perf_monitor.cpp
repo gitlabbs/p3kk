@@ -279,6 +279,9 @@ namespace
 	u32 s_spu_prof_idle = 0;
 	std::atomic<bool> s_spu_prof_started{false};
 
+	// A registered emulator thread, like the SPU LLVM profiler that walks the same list: a bare
+	// std::thread calling into idm was the prime suspect when build 32 died within seconds of the
+	// first report (device log 073025). It is created once and never destroyed.
 	void ps3k_spu_prof_start()
 	{
 		if (s_spu_prof_started.exchange(true))
@@ -286,10 +289,17 @@ namespace
 			return;
 		}
 
-		std::thread([]
+		new named_thread("PS3K SPU Sampler"sv, []
 		{
-			for (;; std::this_thread::sleep_for(std::chrono::milliseconds(10)))
+			while (thread_ctrl::state() != thread_state::aborting)
 			{
+				thread_ctrl::wait_for(10000, false);
+
+				if (Emu.IsStopped())
+				{
+					continue;
+				}
+
 				std::unordered_map<u64, u32> local;
 				u32 total = 0, idle = 0;
 
@@ -320,7 +330,7 @@ namespace
 				s_spu_prof_total += total;
 				s_spu_prof_idle += idle;
 			}
-		}).detach();
+		});
 	}
 
 	std::string ps3k_spu_prof_report()
