@@ -5501,6 +5501,17 @@ open class MainActivityRuntime : ComponentActivity() {
                     "importance ${info.importance}, pss ${info.pss / 1024} MB, rss ${info.rss / 1024} MB)" +
                     (info.description?.let { ", Android says \"$it\"" } ?: ""),
             )
+            // The core's own synchronous fault reports (Utilities/Thread.cpp ps3k_write_fault_report): registers,
+            // backtrace with module+offset, fault mapping and the last breadcrumbs. Printed once, then removed.
+            runCatching {
+                val dir = java.io.File(getExternalFilesDir(null), "config/crash")
+                dir.listFiles { f -> f.name.startsWith("fault-") && f.name.endsWith(".txt") }
+                    ?.sortedBy { it.lastModified() }?.forEach { f ->
+                        logLifecycle("core fault report ${f.name} (${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(f.lastModified()))}):")
+                        f.readLines().take(80).forEach { logLifecycle("  fault: ${it.take(240)}") }
+                        f.delete()
+                    }
+            }
             // A native crash leaves a tombstone that Android hands back as a stream: it is protobuf,
             // but the signal, the fault address, the abort message and the frames' function and library
             // names are plain text inside it, so its printable runs are enough to see where it died.

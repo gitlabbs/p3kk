@@ -41,6 +41,7 @@ int vk_zerofg_guard(int op, const char* step, char* out, int out_size)
 	}
 	if (op == 1)
 	{
+		ps3k_breadcrumb((std::string("ZeroFG step ") + step).c_str());
 		if (fs::file f{path, fs::rewrite})
 			f.write(std::string_view(step));
 		return 0;

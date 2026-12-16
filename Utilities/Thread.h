@@ -204,6 +204,10 @@ private:
 };
 
 // Collection of global function for current thread
+// PS3K: crash report breadcrumbs (Thread.cpp). ps3k_crash_prepare is idempotent and needs the config dir.
+void ps3k_breadcrumb(const char* text);
+void ps3k_crash_prepare();
+
 class thread_ctrl final
 {
 	// Current thread

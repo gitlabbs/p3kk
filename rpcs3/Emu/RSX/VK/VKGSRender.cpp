@@ -425,8 +425,11 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 
 	// ZeroFG читает настройку до создания экземпляра: с ZeroFG он создаётся на 1.3 (общий с его
 	// устройством). Ничего не делает, если ZeroFG не собран (Android arm64).
+	ps3k_crash_prepare();
+	ps3k_breadcrumb("VK: init start");
 	VKZeroFG::SetUserSettings(zerofg_wanted(), zerofg_multiplier());
 
+	ps3k_breadcrumb("VK: creating instance");
 	if (!m_instance.create("RPCS3"))
 	{
 		rsx_log.fatal("Could not find a Vulkan compatible GPU driver. Your GPU(s) may not support Vulkan, or you need to install the Vulkan runtime and drivers");
@@ -434,6 +437,7 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 		return;
 	}
 
+	ps3k_breadcrumb("VK: instance created, enumerating GPUs");
 	m_instance.bind();
 
 	std::vector<vk::physical_device>& gpus = m_instance.enumerate_devices();
@@ -509,6 +513,7 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 		m_swapchain_dims.height = m_swapchain->get_height();
 	}
 
+	ps3k_breadcrumb("VK: swapchain init done, ZeroFG hook");
 	// Собственное устройство ZeroFG на этом GPU, когда ZeroFG включён. Это устройство оно не ломает:
 	// любая проблема оставляет ZeroFG выключенным с записью в лог. Окно предлагается ему при первом
 	// показе (flip). Сведения об этом устройстве ZeroFG хранит и выключенным: включённый позже в игре,
@@ -529,6 +534,7 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 		VKZeroFG::OnDeviceCreated(source);
 	}
 
+	ps3k_breadcrumb("VK: ZeroFG hook done, creating command buffers");
 	// create command buffer...
 	m_command_buffer_pool.create((*m_device), m_device->get_graphics_queue_family());
 	m_primary_cb_list.create(m_command_buffer_pool, vk::command_buffer::access_type_hint::flush_only);
@@ -580,6 +586,7 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 		? (VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)
 		: VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT;
 
+	ps3k_breadcrumb("VK: allocating data heaps");
 	// VRAM allocation
 	// This first set is bound persistently, so grow notifications are enabled.
 #ifdef __APPLE__
@@ -597,6 +604,7 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 	// Below here, we do not bind these persistently. Each draw call specifies the range manually so we do not need heap_grow notifications.
 	m_instancing_buffer_ring_info.create(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_TRANSFORM_CONSTANTS_BUFFER_SIZE_M * 0x100000, vk::heap_pool_default, "instancing data buffer");
 	m_index_buffer_ring_info.create(VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_INDEX_RING_BUFFER_SIZE_M * 0x100000, vk::heap_pool_default, "index buffer");
+	ps3k_breadcrumb("VK: texture upload heap");
 	m_texture_upload_buffer_ring_info.create(VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_TEXTURE_UPLOAD_RING_BUFFER_SIZE_M * 0x100000, vk::heap_pool_default, "texture upload buffer", 32 * 0x100000);
 
 	vk::data_heap_manager::register_ring_buffers

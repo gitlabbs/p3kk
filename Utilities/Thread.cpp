@@ -75,6 +75,7 @@ DYNAMIC_IMPORT_RENAME("Kernel32.dll", SetThreadDescriptionImport, "SetThreadDesc
 #include <sys/syscall.h>
 #include <sys/timerfd.h>
 #include <unistd.h>
+#include <fcntl.h>
 #endif
 #ifdef __ANDROID__
 // For the allocation-free breadcrumb the fault handler writes before it risks anything else, and
@@ -3610,6 +3611,151 @@ static bool fault_is_recoverable(fault_class fault) noexcept
 }
 #endif
 
+#if defined(__ANDROID__) && defined(ARCH_ARM64)
+// PS3K crash report: a synchronous file written from the fault handler, because the core log goes through a
+// writer thread (lines queued at the moment of a crash are lost) and logcat is not in the logs people send.
+// Holds the signal, thread, registers, a frame-pointer backtrace with module+offset, the fault mapping and the
+// last breadcrumbs. The next start prints it into the core log (MainActivityRuntime.logPreviousExit).
+static char s_ps3k_crash_dir[512]{};
+static char s_ps3k_crumbs[8][160]{};
+static atomic_t<u32> s_ps3k_crumb_n{0};
+
+void ps3k_breadcrumb(const char* text)
+{
+	if (!text) return;
+	const u32 i = s_ps3k_crumb_n.fetch_add(1);
+	timespec ts{};
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	std::snprintf(s_ps3k_crumbs[i % 8], sizeof(s_ps3k_crumbs[0]), "%u t=%ld.%03ld %s", i, static_cast<long>(ts.tv_sec),
+		static_cast<long>(ts.tv_nsec / 1000000), text);
+}
+
+void ps3k_crash_prepare()
+{
+	if (s_ps3k_crash_dir[0]) return;
+	std::string dir = fs::get_config_dir() + "crash/";
+	fs::create_path(dir);
+	std::snprintf(s_ps3k_crash_dir, sizeof(s_ps3k_crash_dir), "%s", dir.c_str());
+}
+
+static void ps3k_write_fault_report(int sig, siginfo_t* info, ucontext_t* context)
+{
+	if (!s_ps3k_crash_dir[0]) return;
+	static atomic_t<u32> s_reports{0};
+	const u32 n = s_reports.fetch_add(1);
+	if (n >= 24) return;
+
+	static char maps[96 * 1024];
+	size_t maps_len = 0;
+	if (const int fd = ::open("/proc/self/maps", O_RDONLY | O_CLOEXEC); fd >= 0)
+	{
+		ssize_t r;
+		while (maps_len < sizeof(maps) - 1 && (r = ::read(fd, maps + maps_len, sizeof(maps) - 1 - maps_len)) > 0)
+			maps_len += static_cast<size_t>(r);
+		::close(fd);
+	}
+	maps[maps_len] = 0;
+
+	char tname[32]{};
+	pthread_getname_np(pthread_self(), tname, sizeof(tname));
+	const u64 fault_at = reinterpret_cast<u64>(info->si_addr);
+
+	// Resolve an address to "module+0xoffset" and say whether it sits in the Java runtime's own mappings.
+	auto where = [&](u64 a, char* out, size_t cap, bool* dalvik)
+	{
+		out[0] = 0;
+		const char* row = maps;
+		while (row && *row)
+		{
+			unsigned long long lo = 0, hi = 0, off = 0;
+			int path_at = 0;
+			if (std::sscanf(row, "%llx-%llx %*4s %llx %*s %*s %n", &lo, &hi, &off, &path_at) >= 3 && a >= lo && a < hi)
+			{
+				const char* path = row + path_at;
+				const char* nl = std::strchr(path, '\n');
+				const size_t len = nl ? static_cast<size_t>(nl - path) : std::strlen(path);
+				if (dalvik && (std::strstr(std::string(path, std::min<size_t>(len, 200)).c_str(), "dalvik")))
+					*dalvik = true;
+				std::snprintf(out, cap, "%.*s+0x%llx", static_cast<int>(std::min<size_t>(len, 160)), path,
+					static_cast<unsigned long long>(a - lo + off));
+				return;
+			}
+			row = std::strchr(row, '\n');
+			if (row) row++;
+		}
+	};
+
+	bool in_dalvik = false;
+	char fw[256]{};
+	where(fault_at, fw, sizeof(fw), &in_dalvik);
+	if (in_dalvik) return; // the runtime's own recoverable faults (GC), not a crash
+
+	static const char* const k_noise[] = {"HeapTaskDaemon", "FinalizerDaemon", "ReferenceQueueD", "Jit thread pool",
+		"Signal Catcher", "FinalizerWatchd", "Binder:", "RenderThread", "hwuiTask"};
+	for (const char* nz : k_noise)
+		if (std::strstr(tname, nz) && sig == SIGSEGV && fault_at < 0x10000) return;
+
+	char path[640];
+	std::snprintf(path, sizeof(path), "%sfault-%u.txt", s_ps3k_crash_dir, n % 6);
+	const int fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0) return;
+
+	auto put = [&](const char* fmt, auto... args)
+	{
+		char line[700];
+		const int len = std::snprintf(line, sizeof(line), fmt, args...);
+		if (len > 0) (void)!::write(fd, line, static_cast<size_t>(std::min<int>(len, sizeof(line) - 1)));
+	};
+
+	timespec rt{};
+	clock_gettime(CLOCK_REALTIME, &rt);
+	put("ps3k fault report #%u build=%s time=%lld\n", n, "dev", static_cast<long long>(rt.tv_sec));
+	put("signal=%d code=%d addr=0x%llx thread='%s' tid=%d\n", sig, info->si_code, static_cast<unsigned long long>(fault_at), tname, static_cast<int>(::gettid()));
+	put("fault mapping: %s\n", fw[0] ? fw : "(unmapped)");
+	const auto& mc = context->uc_mcontext;
+	char loc[256];
+	where(mc.pc, loc, sizeof(loc), nullptr);
+	put("pc=0x%llx %s\n", static_cast<unsigned long long>(mc.pc), loc);
+	where(mc.regs[30], loc, sizeof(loc), nullptr);
+	put("lr=0x%llx %s\n", static_cast<unsigned long long>(mc.regs[30]), loc);
+	put("sp=0x%llx fp=0x%llx\n", static_cast<unsigned long long>(mc.sp), static_cast<unsigned long long>(mc.regs[29]));
+	for (int i = 0; i < 29; i += 4)
+		put("x%d=%llx x%d=%llx x%d=%llx x%d=%llx\n", i, static_cast<unsigned long long>(mc.regs[i]), i + 1,
+			static_cast<unsigned long long>(mc.regs[i + 1]), i + 2, static_cast<unsigned long long>(mc.regs[i + 2]),
+			i + 3, static_cast<unsigned long long>(mc.regs[i + 3]));
+
+	// Frame-pointer walk, kept inside this thread's stack.
+	void* stack_addr = nullptr;
+	usz stack_size = 0;
+	pthread_attr_t attr;
+	if (pthread_getattr_np(pthread_self(), &attr) == 0)
+	{
+		pthread_attr_getstack(&attr, &stack_addr, &stack_size);
+		pthread_attr_destroy(&attr);
+	}
+	const u64 lo_s = reinterpret_cast<u64>(stack_addr), hi_s = lo_s + stack_size;
+	u64 fp = mc.regs[29];
+	put("backtrace:\n");
+	for (int i = 0; i < 32 && fp >= lo_s && fp + 16 <= hi_s && (fp & 7) == 0; i++)
+	{
+		const u64 ret = reinterpret_cast<const u64*>(fp)[1];
+		const u64 next = reinterpret_cast<const u64*>(fp)[0];
+		where(ret, loc, sizeof(loc), nullptr);
+		put("  #%d 0x%llx %s\n", i, static_cast<unsigned long long>(ret), loc);
+		if (next <= fp) break;
+		fp = next;
+	}
+
+	put("breadcrumbs (newest highest number):\n");
+	for (auto& c : s_ps3k_crumbs)
+		if (c[0]) put("  %s\n", c);
+	::close(fd);
+}
+#else
+void ps3k_breadcrumb(const char*) {}
+void ps3k_crash_prepare() {}
+#endif
+
 static void signal_handler(int sig, siginfo_t* info, void* uct) noexcept
 {
 	ucontext_t* context = static_cast<ucontext_t*>(uct);
@@ -3624,6 +3770,9 @@ static void signal_handler(int sig, siginfo_t* info, void* uct) noexcept
 	// keeps that working, and keeps ordinary tombstones for crashes that are genuinely elsewhere.
 	if (!is_emulator_fault(info->si_addr))
 	{
+#if defined(ARCH_ARM64)
+		ps3k_write_fault_report(sig, info, context);
+#endif
 		// Say whether this is a stack overflow before handing the fault on, because the tombstone
 		// cannot. A guard page is PROT_NONE, so overrunning a stack reports SEGV_ACCERR at an address
 		// that looks like any other bad pointer, and the backtrace shows only the JIT'd frame that
