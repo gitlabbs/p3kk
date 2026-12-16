@@ -233,10 +233,24 @@ object Rpcs3Bridge {
         runCatching { com.ps3k.config.ConfigDatabase.purgeIfStale() }
         // Applies whether or not the database was ever downloaded.
         runCatching { com.ps3k.config.ConfigDatabase.ensureLocalOverrides() }
-        // The SPU object cache goes in the app's own cache folder on internal storage: thousands of
-        // small files, slow and wasteful on the data folder (an exFAT card gives each a 128 KB
-        // cluster), and Android empties this folder itself when the phone runs low on space.
-        appContext?.cacheDir?.absolutePath?.let { dir -> runCatching { PS3K.instance.setPrivateCacheDir(dir) } }
+        // The SPU object cache goes in the app's own private files folder on internal storage: thousands
+        // of small files, slow and wasteful on the data folder (an exFAT card gives each a 128 KB
+        // cluster). It used to sit in Context.cacheDir, but Android empties that folder when the phone
+        // runs low on space and Samsung's "clear cache" button after a crash does the same, so a minute
+        // of compilation per start came back at random. filesDir is untouched by both and survives app
+        // updates (not "clear data" or an uninstall). An existing cache is moved over once.
+        appContext?.let { ctx ->
+            val dir = java.io.File(ctx.filesDir, "private_cache").apply { mkdirs() }
+            runCatching {
+                val old = java.io.File(ctx.cacheDir, "spuobj")
+                val new = java.io.File(dir, "spuobj")
+                if (old.isDirectory && !new.exists() && !old.renameTo(new)) {
+                    com.ps3k.log.Ps3kLog.w("PS3K", "SPU cache: could not move ${old.absolutePath}, it stays cold")
+                }
+            }
+            runCatching { PS3K.instance.setPrivateCacheDir(dir.absolutePath) }
+            com.ps3k.log.Ps3kLog.i("PS3K", "SPU cache folder: ${dir.absolutePath}")
+        }
         // Compile cache outside the app: Download/PS3K/cache keeps PPU/shader caches across
         // updates and reinstalls. Needs all-files access; falls back to the app folder otherwise.
         runCatching {
