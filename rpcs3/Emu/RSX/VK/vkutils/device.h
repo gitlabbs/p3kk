@@ -119,6 +119,10 @@ namespace vk
 			bool shader_stencil_export = false;
 			bool surface_capabilities_2 = false;
 			bool synchronization_2 = false;
+			// ZeroFG: кадры уходят на его собственное устройство как AHardwareBuffer с sync-файлами.
+			// Вместе: external_memory_ahb (+ queue_family_foreign) и external_semaphore_fd, и synchronization_2.
+			bool external_memory_ahb = false;
+			bool external_semaphore_fd = false;
 			bool unrestricted_depth_range = false;
 
 			// Memory model and null descriptor: optional device features, requested when present.

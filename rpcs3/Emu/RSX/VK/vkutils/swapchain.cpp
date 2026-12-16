@@ -542,6 +542,20 @@ namespace vk
 
 		swap_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
+		// ZeroFG берёт готовый кадр из образа этого swapchain (пока рендерер ещё показывает сам: он считает
+		// кадры игры и проверяет такт, прежде чем взять окно), а потом из внеэкранных образов.
+		if (zerofg_wanted())
+		{
+			if (surface_descriptors.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
+			{
+				swap_info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+			}
+			else
+			{
+				rsx_log.warning("Swapchain: surface does not support TRANSFER_SRC; ZeroFG cannot read presented frames on this surface.");
+			}
+		}
+
 		// A scripted frame dump (PS3K_DUMP_PASSES, see rsx_frame_dump.h) reads the screen buffer back
 		// too. Asked for only then: TRANSFER_SRC is not free on every driver.
 		if (const char* env = std::getenv("PS3K_DUMP_PASSES"); env && *env &&

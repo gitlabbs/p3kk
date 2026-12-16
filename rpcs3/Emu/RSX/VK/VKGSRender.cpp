@@ -9,6 +9,7 @@
 #include "VKCommonPipelineLayout.h"
 #include "VKCompute.h"
 #include "VKGSRender.h"
+#include "ZeroFG/VKZeroFG.h"
 #include "Emu/RSX/rsx_profiler.h"
 #include "vk_vspec.h"
 #include "vkutils/gpu_timer.h"
@@ -422,6 +423,10 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 	g_fxo->need<rsx::dma_manager>();
 	g_fxo->need<vk::driver_manager_thread>();
 
+	// ZeroFG читает настройку до создания экземпляра: с ZeroFG он создаётся на 1.3 (общий с его
+	// устройством). Ничего не делает, если ZeroFG не собран (Android arm64).
+	VKZeroFG::SetUserSettings(zerofg_wanted(), zerofg_multiplier());
+
 	if (!m_instance.create("RPCS3"))
 	{
 		rsx_log.fatal("Could not find a Vulkan compatible GPU driver. Your GPU(s) may not support Vulkan, or you need to install the Vulkan runtime and drivers");
@@ -489,6 +494,7 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 	m_swapchain_dims.width = m_frame->client_width();
 	m_swapchain_dims.height = m_frame->client_height();
 
+	m_swapchain_zerofg = zerofg_wanted();
 	m_swapchain_prerotation = !g_cfg.video.disable_swapchain_prerotation;
 
 	if (!m_swapchain->init(m_swapchain_dims.width, m_swapchain_dims.height))
@@ -501,6 +507,26 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 		// than the one requested, and m_swapchain_dims sizes the present framebuffer.
 		m_swapchain_dims.width = m_swapchain->get_width();
 		m_swapchain_dims.height = m_swapchain->get_height();
+	}
+
+	// Собственное устройство ZeroFG на этом GPU, когда ZeroFG включён. Это устройство оно не ломает:
+	// любая проблема оставляет ZeroFG выключенным с записью в лог. Окно предлагается ему при первом
+	// показе (flip). Сведения об этом устройстве ZeroFG хранит и выключенным: включённый позже в игре,
+	// он поднимает своё устройство тогда (zerofg_update_authority).
+	{
+		const vk::physical_device& gpu = m_device->gpu();
+		VkPhysicalDeviceProperties gpu_props{};
+		vkGetPhysicalDeviceProperties(gpu, &gpu_props);
+
+		VKZeroFG::SourceDevice source;
+		source.instance = gpu;
+		source.instance_api_version = VKZeroFG::InstanceApiVersion(VK_API_VERSION_1_2);
+		source.physical_device = gpu;
+		source.device = *m_device;
+		source.queue = m_device->get_graphics_queue();
+		source.queue_family = m_device->get_graphics_queue_family();
+		source.api_version = gpu_props.apiVersion;
+		VKZeroFG::OnDeviceCreated(source);
 	}
 
 	// create command buffer...
@@ -1013,6 +1039,11 @@ VKGSRender::~VKGSRender()
 	//Wait for device to finish up with resources
 	vkDeviceWaitIdle(*m_device);
 
+	// ZeroFG уходит с окна и отпускает своё устройство первым: его показ идёт на поверхности этого
+	// рендерера, а его хэндофф держит образы этого устройства.
+	VKZeroFG::DisconnectSurface();
+	VKZeroFG::Shutdown();
+
 	// The GPU timer's query pool too, for the same reason. on_exit() releases it, but only a renderer
 	// whose thread ends normally gets there; this destructor runs either way. A pool left behind was
 	// destroyed by the next renderer's gpu_timer::init() through this dead device, and the app
@@ -1078,6 +1109,11 @@ VKGSRender::~VKGSRender()
 	m_frame_context_storage.clear();
 
 	m_overlay_recording_img.reset();
+	if (m_zerofg_overlay_layer)
+	{
+		vk::remove_framebuffers_with_image(m_zerofg_overlay_layer.get());
+		m_zerofg_overlay_layer.reset();
+	}
 #ifdef __APPLE__
 	recording_readback_release(true);
 #endif

@@ -2,6 +2,7 @@
 #include "instance.h"
 
 #include "Emu/system_config.h"
+#include "Emu/RSX/VK/ZeroFG/VKZeroFG.h"
 
 namespace vk
 {
@@ -138,7 +139,9 @@ namespace vk
 		}
 
 		// The renderer's device uses nothing past 1.2.
-		const u32 wanted_version = VK_API_VERSION_1_2;
+		// 1.3, пока включён ZeroFG: его устройство создаётся из этого экземпляра, чтобы показывать
+		// на поверхности этого рендерера (ZeroFG/VKZeroFG.h). Устройство рендерера берёт не выше 1.2.
+		const u32 wanted_version = VKZeroFG::InstanceApiVersion(VK_API_VERSION_1_2);
 		app.apiVersion = std::min(loader_version, wanted_version);
 
 		if (app.apiVersion != wanted_version)

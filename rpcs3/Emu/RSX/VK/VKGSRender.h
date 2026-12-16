@@ -246,6 +246,23 @@ private:
 	// passes the threshold the swapchain is treated as unrecoverable rather than retried forever.
 	u32 m_consecutive_swapchain_rebuild_failures = 0;
 
+	// Был ли ZeroFG включён при создании swapchain. Образы получают TRANSFER_SRC только тогда
+	// (swapchain.cpp), и ZeroFG снимает с них готовый кадр: swapchain, созданный при выключенном
+	// ZeroFG, снять нельзя, поэтому включение в игре пересоздаёт swapchain.
+	bool m_swapchain_zerofg = false;
+
+	// ZeroFG забрал кадр этого flip (выполнен VKZeroFG::CaptureGameFrame); queue_swap_request публикует
+	// его, когда буфер команд кадра отправлен.
+	bool m_zerofg_captured = false;
+
+	// Пересоздание swapchain, идущее сейчас, передаёт окно ZeroFG (образы становятся внеэкранными), в
+	// отличие от пересоздания, пока ZeroFG держит окно.
+	bool m_zerofg_handoff_reinit = false;
+
+	// Main Surface Authority, раз за flip: предлагает окно ZeroFG, отдаёт, когда он просит, забирает
+	// обратно, когда ZeroFG сбоит или выключен. Может выставить swapchain_unavailable.
+	void zerofg_update_authority();
+
 	// Whether pre-rotation was allowed (not switched off in Fixes) when the swapchain was built.
 	// swapchain.cpp reads the setting there, so a change rebuilds it, as above.
 	bool m_swapchain_prerotation = true;
@@ -297,6 +314,11 @@ private:
 #endif
 
 	std::unique_ptr<vk::image> m_overlay_recording_img;
+
+	// Слой оверлеев ZeroFG: пока он берёт собственный образ игры, оверлеи RPCS3 рисуются сюда, на чёрном
+	// (верхняя половина) и на белом (нижняя), плоскостями размером с окно, чтобы устройство B накладывало
+	// их на каждый вывод (VKZeroFG::GameFrame::overlay).
+	std::unique_ptr<vk::image> m_zerofg_overlay_layer;
 
 #ifdef __APPLE__
 	// A recorded frame is copied into a free slot and handed to the recorder at a later flip, once the
