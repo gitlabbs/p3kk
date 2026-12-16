@@ -780,7 +780,7 @@ vk::viewable_image* VKGSRender::get_present_source(/* inout */ vk::present_surfa
 // командный буфер, который уходит вместе с показом сгенерированного кадра.
 bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 {
-	if (!g_cfg.video.p3fg || !info.emu_flip || info.skip_frame)
+	if (!p3fg_wanted() || !info.emu_flip || info.skip_frame)
 	{
 		if (m_p3fg_prev_w)
 		{

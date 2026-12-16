@@ -250,6 +250,11 @@ struct cfg_root : cfg::node
 		// that clamp, which would silently change what every existing FSR config means.
 		// P3FG: промежуточный кадр на оптическом потоке между настоящими (30 -> 60 fps). Выкл. по умолчанию.
 		cfg::_bool p3fg{ this, "P3FG", false, true };
+
+		// ZeroFG (из ARMSX3 1.8.2): генерация кадров на собственном устройстве Vulkan. Выкл., либо
+		// число кадров на экране на один кадр игры (x2, x3, x4; частота экрана ограничивает).
+		// Выбор «Выкл / ZeroFG / P3FG» в настройках: ZeroFG включён - P3FG выключен (p3fg_wanted()).
+		cfg::_enum<zerofg_mode> zerofg{ this, "ZeroFG Frame Generation", zerofg_mode::off, true };
 		cfg::uint<0, 200> sgsr_sharpening_intensity{ this, "SGSR Edge Sharpness", 100, true };
 		cfg::_bool disable_blit_engine_upscaling{ this, "Disable Blit Engine Upscaling", false, true };
 
@@ -528,3 +533,25 @@ struct cfg_root : cfg::node
 
 extern cfg_root g_cfg;
 extern cfg_root g_backup_cfg;
+
+// Один генератор кадров за раз: ZeroFG, если он включён, иначе P3FG.
+inline bool zerofg_wanted()
+{
+	return g_cfg.video.zerofg != zerofg_mode::off;
+}
+
+inline bool p3fg_wanted()
+{
+	return g_cfg.video.p3fg && !zerofg_wanted();
+}
+
+// Множитель ZeroFG, 2..4 (2, пока он выключен).
+inline unsigned zerofg_multiplier()
+{
+	switch (g_cfg.video.zerofg.get())
+	{
+	case zerofg_mode::x3: return 3;
+	case zerofg_mode::x4: return 4;
+	default: return 2;
+	}
+}

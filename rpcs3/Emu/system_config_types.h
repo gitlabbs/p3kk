@@ -403,3 +403,14 @@ enum class vsync_mode
 	adaptive,
 	full,
 };
+
+// ZeroFG, the other frame generator (rpcs3/Emu/RSX/VK/ZeroFG): its own device, its own setting. The
+// frames on screen per game frame, capped by what the display refresh holds. While it is on, LSFG
+// stays off (lsfg_wanted, system_config.h).
+enum class zerofg_mode
+{
+	off = 0,
+	x2,
+	x3,
+	x4,
+};
