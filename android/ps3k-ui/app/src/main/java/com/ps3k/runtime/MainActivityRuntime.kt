@@ -5510,7 +5510,14 @@ open class MainActivityRuntime : ComponentActivity() {
                         val raw = st.readBytes().take(400_000).toByteArray()
                         val runs = Regex("[\\x20-\\x7e]{6,}").findAll(String(raw, Charsets.ISO_8859_1)).map { it.value }.toList()
                         logLifecycle("previous crash trace (${raw.size} bytes, ${runs.size} text runs):")
-                        runs.take(120).forEach { logLifecycle("  trace: ${it.take(200)}") }
+                        // The first runs are the header and the signal; the rest are every thread's frames, most
+                        // of them the Java runtime's idle threads. Keep the head as it was and drop the Java
+                        // runtime noise from the remainder, so the crashing thread's own frames (a vendor Vulkan
+                        // driver thread in the 'DefaultDispatch' crash) are no longer cut off after 120 lines.
+                        val noise = Regex("libart|art::|art_quick|android\\.os|jit-cache|framework\\.jar|libandroid_runtime|libutils|libbinder|__pthread_start|__start_thread|Looper|MessageQueue")
+                        runs.take(16).forEach { logLifecycle("  trace: ${it.take(200)}") }
+                        runs.drop(16).filterNot { noise.containsMatchIn(it) }.take(500)
+                            .forEach { logLifecycle("  trace: ${it.take(200)}") }
                     }
                 }
             }
