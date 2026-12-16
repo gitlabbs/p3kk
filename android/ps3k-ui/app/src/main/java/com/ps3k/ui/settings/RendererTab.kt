@@ -167,12 +167,25 @@ fun RendererTab(state: MutableState<Settings>) {
                 onChange = { apply(s.copy(fxaa = it)) },
             )
             SettingsDivider()
-            ToggleRow(
-                label = str("p3fg.label"),
-                value = s.p3fg,
-                description = str("p3fg.description"),
-                notDefault = s.notDefault { it.p3fg },
-                onChange = { apply(s.copy(p3fg = it)) },
+            // Один выбор вместо двух переключателей: сравнить ZeroFG и P3FG. ZeroFG включён - P3FG выключен.
+            val fgIndex = when {
+                s.zeroFg in 1..3 -> s.zeroFg
+                s.p3fg -> 4
+                else -> 0
+            }
+            SegmentedRow(
+                label = str("fg.label"),
+                options = listOf(str("fg.off"), str("fg.zerofg2"), str("fg.zerofg3"), str("fg.zerofg4"), str("fg.p3fg")),
+                selectedIndex = fgIndex,
+                description = str("fg.description"),
+                notDefault = s.notDefault { it.zeroFg } || s.notDefault { it.p3fg },
+                onChange = { i ->
+                    when (i) {
+                        0 -> apply(s.copy(zeroFg = 0, p3fg = false))
+                        in 1..3 -> apply(s.copy(zeroFg = i, p3fg = false))
+                        else -> apply(s.copy(zeroFg = 0, p3fg = true))
+                    }
+                },
             )
             SettingsDivider()
             val anisoVals = listOf(0, 2, 4, 8, 16)

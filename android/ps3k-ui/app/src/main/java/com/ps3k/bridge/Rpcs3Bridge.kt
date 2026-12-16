@@ -702,6 +702,9 @@ object Rpcs3Bridge {
                 "fxaa" -> Rpcs3Settings.setBool("Video@@Post FXAA", asBool(value))
                 // PS3K: P3FG frame generation (core setting "P3FG"), dynamic.
                 "p3fg" -> Rpcs3Settings.setBool("Video@@P3FG", asBool(value))
+                // ZeroFG (ядро: «ZeroFG Frame Generation»: Off, x2, x3, x4), динамическая.
+                "zerofg" -> Rpcs3Settings.setEnum("Video@@ZeroFG Frame Generation",
+                    listOf("Off", "x2", "x3", "x4").getOrElse(asInt(value)) { "Off" })
                 // the PS2 emulator's "skip duplicate frames" means "do not present a frame identical to
                 // the last one". It is harmless there and on by default, which is why Settings
                 // defaults it to true. RPCS3 has no equivalent, and this used to map onto

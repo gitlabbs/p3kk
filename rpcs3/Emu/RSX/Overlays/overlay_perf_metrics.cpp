@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Emu/RSX/VK/ZeroFG/VKZeroFG.h"
 #include "overlay_manager.h"
 #include "overlay_perf_metrics.h"
 #include "Emu/RSX/RSXThread.h"
@@ -623,6 +624,12 @@ namespace rsx
 					    m_fps, m_frametime, std::string(title1_high.size(), ' '), m_ppu_usage, m_ppus, m_spu_usage, m_spus, m_rsx_usage, m_cpu_usage, m_total_threads, std::string(title2.size(), ' '), m_rsx_load);
 					break;
 				}
+				}
+
+				// Строка ZeroFG: что доходит до экрана, настоящие и сгенерированные кадры. Пусто, если ZeroFG выключен.
+				if (const std::string zerofg = VKZeroFG::GetOverlayText(); !zerofg.empty())
+				{
+					fmt::append(perf_text, "%s%s", perf_text.empty() ? "" : "\n", zerofg);
 				}
 
 				// Device temperatures, for the same reason and in the same place: appended after
