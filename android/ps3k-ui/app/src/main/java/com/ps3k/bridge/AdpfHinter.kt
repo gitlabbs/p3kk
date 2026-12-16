@@ -35,6 +35,17 @@ object AdpfHinter {
     private var appContext: Context? = null
     private var nextHeatLogMs = 0L
 
+    private var warnedPowerSave = false
+    private var warnedHot = false
+
+    /** Одно предупреждение за сессию: режим энергосбережения срезает частоты, сильный нагрев тоже; в логах 18-минутной
+     *  сессии fps упал с 23 до 15 именно так, а игрок этого не видел. */
+    private fun warnOnce(ctx: Context, text: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching { android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
+
     /** Heat and power state, every 20 s: the app cannot read /sys/class/thermal, the framework can. */
     private fun logHeat(now: Long) {
         if (now < nextHeatLogMs) return
@@ -49,6 +60,14 @@ object AdpfHinter {
         val temp = (bat?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1) / 10.0
         val level = bat?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val plugged = (bat?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        if (!warnedPowerSave && runCatching { pm?.isPowerSaveMode }.getOrNull() == true) {
+            warnedPowerSave = true
+            warnOnce(ctx, "Включено энергосбережение Android: частоты процессора урезаны, fps будет ниже. Выключите его для игры.")
+        }
+        if (!warnedHot && (status ?: -1) >= 3) {
+            warnedHot = true
+            warnOnce(ctx, "Телефон сильно нагрелся, система снижает частоты. Дайте ему остыть или снимите чехол.")
+        }
         log("нагрев: thermalStatus=$status (0 нет … 3 сильный, 4+ критический), headroom(10с)=${headroom ?: "н/д"}, " +
             "энергосбережение=${runCatching { pm?.isPowerSaveMode }.getOrNull()}, батарея $level% ${temp}°C, зарядка=$plugged")
     }

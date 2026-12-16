@@ -271,8 +271,43 @@ namespace
 #include <mutex>
 #include <unordered_map>
 #include <atomic>
+const extern spu_decoder<spu_itype> g_spu_itype;
+
 namespace
 {
+	// Instruction mix of the code that is running: every sampled 64-byte window is decoded (16 words) and
+	// its instructions counted by class. This is a static read of the bytes in the local store, so it adds
+	// nothing to the generated code and leaves the SPU object cache alone. Classes tell whether the hot code
+	// is permutes (SHUFB and the quadword shifts and rotates, which are the expensive ones on NEON), float
+	// math, local-store traffic, branches, plain integer work, constants, channels or nops.
+	enum spu_mix_class : u32 { mix_perm, mix_float, mix_mem, mix_branch, mix_int, mix_const, mix_chan, mix_nop, mix_other, mix_count };
+	u64 s_spu_mix[mix_count]{};
+
+	spu_mix_class ps3k_spu_classify(spu_itype::type t)
+	{
+		using T = spu_itype;
+		switch (t)
+		{
+		case T::SHUFB: case T::ROTQBY: case T::ROTQBYI: case T::ROTQBYBI: case T::ROTQBI: case T::ROTQBII:
+		case T::ROTQMBY: case T::ROTQMBYI: case T::ROTQMBYBI: case T::ROTQMBI: case T::ROTQMBII:
+		case T::SHLQBY: case T::SHLQBYI: case T::SHLQBYBI: case T::SHLQBI: case T::SHLQBII:
+		case T::GB: case T::GBH: case T::GBB: case T::ORX:
+			return mix_perm;
+		case T::NOP: case T::LNOP: case T::SYNC: case T::DSYNC:
+			return mix_nop;
+		case T::RDCH: case T::WRCH: case T::RCHCNT: case T::MFSPR: case T::MTSPR: case T::STOP: case T::STOPD:
+			return mix_chan;
+		default:
+			break;
+		}
+		if (t & T::floating) return mix_float;
+		if (t & T::memory) return mix_mem;
+		if (t & T::branch) return mix_branch;
+		if (t & T::constant) return mix_const;
+		if ((t & T::integer) || (t & T::shiftrot) || (t & T::compare)) return mix_int;
+		return mix_other;
+	}
+
 	std::mutex s_spu_prof_mutex;
 	std::unordered_map<u64, u32> s_spu_prof_counts; // (fingerprint << 20 | window) -> samples
 	u32 s_spu_prof_total = 0;
@@ -302,6 +337,7 @@ namespace
 
 				std::unordered_map<u64, u32> local;
 				u32 total = 0, idle = 0;
+				u64 mix[mix_count]{};
 
 				idm::select<named_thread<spu_thread>>([&](u32, spu_thread& spu)
 				{
@@ -323,9 +359,16 @@ namespace
 					}
 
 					local[(h << 20) | window]++;
+
+					for (u32 i = 0; i < 16; i++)
+					{
+						const u32 word = *reinterpret_cast<const be_t<u32>*>(p + i * 4);
+						mix[ps3k_spu_classify(g_spu_itype.decode(word))]++;
+					}
 				});
 
 				std::lock_guard lock(s_spu_prof_mutex);
+				for (u32 i = 0; i < mix_count; i++) s_spu_mix[i] += mix[i];
 				for (const auto& [k, v] : local) s_spu_prof_counts[k] += v;
 				s_spu_prof_total += total;
 				s_spu_prof_idle += idle;
@@ -356,7 +399,21 @@ namespace
 		for (const auto& [k, v] : counts) { top.emplace_back(v, k); running += v; }
 		std::sort(top.rbegin(), top.rend());
 
+		u64 mix[mix_count]{};
+		u64 mix_total = 0;
+		{
+			std::lock_guard lock(s_spu_prof_mutex);
+			for (u32 i = 0; i < mix_count; i++) { mix[i] = std::exchange(s_spu_mix[i], 0); mix_total += mix[i]; }
+		}
+
 		std::string out = fmt::format("running %u%% of SPU-samples, not running %u%%;", running * 100 / total, idle * 100 / total);
+		if (mix_total)
+		{
+			static constexpr const char* names[mix_count] = { "perm", "float", "mem", "branch", "int", "const", "chan", "nop", "other" };
+			out += " mix(";
+			for (u32 i = 0; i < mix_count; i++) out += fmt::format("%s%s %u%%", i ? " " : "", names[i], static_cast<u32>(mix[i] * 100 / mix_total));
+			out += ");";
+		}
 		for (usz i = 0; i < top.size() && i < 12; i++)
 		{
 			out += fmt::format(" [pc 0x%05x fp %06x: %u%%]", top[i].second & 0xfffff, (top[i].second >> 20) & 0xffffff, top[i].first * 100 / std::max(running, 1u));
