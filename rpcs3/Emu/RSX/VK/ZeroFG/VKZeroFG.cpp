@@ -39,6 +39,7 @@ namespace VKZeroFG
 
 // RPCS3's log, through VKZeroFGLog.cpp: its own fmt cannot share this file with {fmt}.
 void vk_zerofg_log(int level, const char* text);
+int vk_zerofg_guard(int op, const char* step, char* out, int out_size);
 
 #define ZEROFG_LOG(level, ...) vk_zerofg_log(level, fmt::format(__VA_ARGS__).c_str())
 #define ERROR_LOG(...) ZEROFG_LOG(0, __VA_ARGS__)
@@ -3171,7 +3172,10 @@ namespace VKZeroFG
 		// or off, so it can be switched on later in the game. What that costs while ZeroFG is off is a capability,
 		// not work: the GS instance is made at 1.3 where the loader has it, and the GS device enables
 		// VK_KHR_external_semaphore_fd where it has it. Device B itself exists only while ZeroFG is on.
-		return ZEROFG_WITH_HOST_KIT;
+		// PS3K: only while ZeroFG is on at boot. With it off the instance and the device are exactly what they were
+		// before ZeroFG was ported (instance 1.2, no AHB / foreign-queue extensions): the Xclipse driver crashed
+		// at start in builds that always asked for the handoff. Switching ZeroFG on in game needs a restart.
+		return ZEROFG_WITH_HOST_KIT && ZEROFG_USER_ENABLED;
 	}
 
 	void NoteSourceHandoff(bool enabled)
@@ -3209,9 +3213,21 @@ namespace VKZeroFG
 			std::string summary;
 			std::string backend;
 			std::string why;
-			if (!UseSourceInstanceLocked(source, &why) || !CreateDeviceLocked(&caps, &summary, &why) ||
-				!CreateEngineLocked(caps, &backend, &why))
+			vk_zerofg_guard(1, "UseSourceInstance", nullptr, 0);
+			bool up = UseSourceInstanceLocked(source, &why);
+			if (up)
 			{
+				vk_zerofg_guard(1, "CreateDevice", nullptr, 0);
+				up = CreateDeviceLocked(&caps, &summary, &why);
+			}
+			if (up)
+			{
+				vk_zerofg_guard(1, "CreateEngine", nullptr, 0);
+				up = CreateEngineLocked(caps, &backend, &why);
+			}
+			if (!up)
+			{
+				vk_zerofg_guard(2, nullptr, nullptr, 0);
 				DestroyLocked();
 				s_state.status = fmt::format("ZeroFG: unavailable, {}", why);
 				s_unavailable.store(true, std::memory_order_relaxed);
@@ -3225,7 +3241,9 @@ namespace VKZeroFG
 
 #if ZEROFG_WITH_HOST_KIT
 			Common::Timer handoff_timer;
+			vk_zerofg_guard(1, "QualifyHandoff", nullptr, 0);
 			s_state.handoff_qualified = QualifyHandoffLocked(source, &why);
+			vk_zerofg_guard(2, nullptr, nullptr, 0);
 			if (!s_state.handoff_qualified)
 			{
 				s_state.status = fmt::format("ZeroFG: device B ready ({}), handoff unavailable: {}", backend, why);
@@ -3234,7 +3252,10 @@ namespace VKZeroFG
 				return;
 			}
 			INFO_LOG("ZeroFG: the handoff qualified in {:.1f} ms.", handoff_timer.GetTimeMilliseconds());
-			if (!CreatePresenterLocked(&why))
+			vk_zerofg_guard(1, "CreatePresenter", nullptr, 0);
+			const bool presenter_ok = CreatePresenterLocked(&why);
+			vk_zerofg_guard(2, nullptr, nullptr, 0);
+			if (!presenter_ok)
 			{
 				s_state.status = fmt::format("ZeroFG: device B ready ({}), presenter unavailable: {}", backend, why);
 				s_unavailable.store(true, std::memory_order_relaxed);
@@ -3265,6 +3286,17 @@ namespace VKZeroFG
 		if (!ZEROFG_USER_ENABLED)
 		{
 			s_state.status = "ZeroFG: off";
+			return;
+		}
+
+		char died[128] = {};
+		if (vk_zerofg_guard(0, nullptr, died, sizeof(died)))
+		{
+			// The last run died inside ZeroFG's bring-up: this run keeps ZeroFG off, the next one tries again.
+			s_bringup_tried.store(true, std::memory_order_release);
+			s_unavailable.store(true, std::memory_order_relaxed);
+			s_state.status = fmt::format("ZeroFG: off, the last run crashed at step {}", died);
+			WARNING_LOG("{}", s_state.status);
 			return;
 		}
 
