@@ -9,6 +9,7 @@
 #include "Utilities/Thread.h"
 #include "Emu/IdManager.h"
 #include "Emu/Cell/SPUThread.h"
+#include "Emu/Cell/SPUAnalyser.h"
 
 LOG_CHANNEL(perf_log, "PERF");
 
