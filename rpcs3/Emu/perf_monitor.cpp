@@ -331,7 +331,9 @@ namespace
 			{
 				thread_ctrl::wait_for(10000, false);
 
-				if (Emu.IsStopped())
+				// Crash report 055333: x0=0xcccccccccccccccc inside this thread at app start, i.e. idm::select reached
+				// g_fxo's id_map before the emulator had built it. Only while running, and only once the map exists.
+				if (!Emu.IsRunning() || !g_fxo->is_init<id_manager::id_map<named_thread<spu_thread>>>())
 				{
 					continue;
 				}
