@@ -379,9 +379,164 @@ namespace
 		});
 	}
 
+
+	// ---- Hitch watcher -------------------------------------------------------------------------
+	// Every 50 ms it records how much CPU time each thread has run and waited for a core (schedstat, ns
+	// precision). When the RSX thread reports a frame over 50 ms, the snapshot from the start of that frame is
+	// compared with now: the log says which threads ran, which waited for a core and on which cores, so a hitch
+	// can be pinned on PPU, SPU, RSX or the scheduler instead of guessed.
+	struct ps3k_snap_thread { u64 run_ns = 0; u64 wait_ns = 0; int cpu = -1; char state = '?'; };
+	struct ps3k_snap
+	{
+		u64 t_us = 0;
+		std::map<u32, ps3k_snap_thread> th;
+	};
+
+	std::map<u32, std::string> s_hw_names;
+
+	void ps3k_take_snap(ps3k_snap& out)
+	{
+		out.t_us = get_system_time();
+		out.th.clear();
+
+		DIR* d = ::opendir("/proc/self/task");
+		if (!d) return;
+
+		while (const dirent* e = ::readdir(d))
+		{
+			if (e->d_name[0] == '.') continue;
+			const u32 tid = static_cast<u32>(std::strtoul(e->d_name, nullptr, 10));
+			char path[64];
+
+			ps3k_snap_thread t;
+			std::snprintf(path, sizeof(path), "/proc/self/task/%u/schedstat", tid);
+			const std::string ss = ps3k_read_comm(path, 96);
+			unsigned long long run = 0, wait = 0;
+			if (std::sscanf(ss.c_str(), "%llu %llu", &run, &wait) != 2) continue;
+			t.run_ns = run;
+			t.wait_ns = wait;
+
+			std::snprintf(path, sizeof(path), "/proc/self/task/%u/stat", tid);
+			const std::string st = ps3k_read_comm(path, 600);
+			if (const usz close = st.rfind(')'); close != std::string::npos && close + 2 < st.size())
+			{
+				t.state = st[close + 2];
+				// processor is field 39: 36 fields after the state.
+				const char* p = st.c_str() + close + 2;
+				for (int i = 0; i < 36 && p; i++)
+				{
+					p = std::strchr(p, ' ');
+					if (p) p++;
+				}
+				if (p) t.cpu = static_cast<int>(std::strtol(p, nullptr, 10));
+			}
+
+			if (!s_hw_names.count(tid))
+			{
+				std::snprintf(path, sizeof(path), "/proc/self/task/%u/comm", tid);
+				s_hw_names[tid] = ps3k_read_comm(path, 32);
+			}
+
+			out.th[tid] = t;
+		}
+		::closedir(d);
+	}
+
+	std::atomic<bool> s_hw_started{false};
+
+	void ps3k_hitch_watch_start()
+	{
+		if (s_hw_started.exchange(true)) return;
+
+		new named_thread("PS3K Hitch Watch"sv, []
+		{
+			std::vector<ps3k_snap> ring(48); // 2.4 s of history
+			usz head = 0, count = 0;
+			u32 seen = frame_stats::g_hitch_seq.load(std::memory_order_acquire);
+			u64 last_log = 0;
+			u32 skipped = 0;
+
+			while (thread_ctrl::state() != thread_state::aborting)
+			{
+				thread_ctrl::wait_for(50000, false);
+
+				if (Emu.IsStopped())
+				{
+					count = 0;
+					continue;
+				}
+
+				ps3k_take_snap(ring[head]);
+				const usz now_i = head;
+				head = (head + 1) % ring.size();
+				count = std::min(count + 1, ring.size());
+
+				const u32 seq = frame_stats::g_hitch_seq.load(std::memory_order_acquire);
+				if (seq == seen) continue;
+
+				const u32 fresh = seq - seen;
+				seen = seq;
+				const u32 hitch_us = frame_stats::g_hitch_us.load(std::memory_order_relaxed);
+				const ps3k_snap& end = ring[now_i];
+
+				// One explained hitch per second at most, the rest are counted.
+				if (end.t_us - last_log < 1'000'000)
+				{
+					skipped += fresh;
+					continue;
+				}
+
+				// The snapshot taken at or just before the start of the slow frame.
+				const ps3k_snap* begin = nullptr;
+				for (usz k = 1; k < count; k++)
+				{
+					const ps3k_snap& c = ring[(now_i + ring.size() - k) % ring.size()];
+					begin = &c;
+					if (end.t_us - c.t_us >= hitch_us + 50'000) break;
+				}
+				if (!begin || begin->t_us >= end.t_us) continue;
+
+				const double wall_ms = static_cast<double>(end.t_us - begin->t_us) / 1000.0;
+
+				struct row { std::string name; double run_ms; double wait_ms; int cpu; char state; };
+				std::vector<row> rows;
+				double run_total = 0, wait_total = 0;
+
+				for (const auto& [tid, e] : end.th)
+				{
+					const auto b = begin->th.find(tid);
+					const double run = static_cast<double>(e.run_ns - (b != begin->th.end() ? b->second.run_ns : e.run_ns)) / 1e6;
+					const double wait = static_cast<double>(e.wait_ns - (b != begin->th.end() ? b->second.wait_ns : e.wait_ns)) / 1e6;
+					run_total += run;
+					wait_total += wait;
+					if (run > 1.0 || wait > 1.0)
+					{
+						const auto n = s_hw_names.find(tid);
+						rows.push_back({n != s_hw_names.end() ? n->second : "?", run, wait, e.cpu, e.state});
+					}
+				}
+
+				std::string by_run, by_wait;
+				std::sort(rows.begin(), rows.end(), [](const row& a, const row& b) { return a.run_ms > b.run_ms; });
+				for (usz i = 0; i < rows.size() && i < 7; i++)
+					fmt::append(by_run, " %s %.0f%%(cpu%d)", rows[i].name, rows[i].run_ms / wall_ms * 100.0, rows[i].cpu);
+				std::sort(rows.begin(), rows.end(), [](const row& a, const row& b) { return a.wait_ms > b.wait_ms; });
+				for (usz i = 0; i < rows.size() && i < 5; i++)
+					fmt::append(by_wait, " %s %.0f%%", rows[i].name, rows[i].wait_ms / wall_ms * 100.0);
+
+				perf_log.notice("Hitch: frame %.0f ms (window %.0f ms), CPU used %.1f cores, waiting for a core %.1f cores; ran:%s; waited:%s; slow frames since last note %u (not explained: %u)",
+					static_cast<double>(hitch_us) / 1000.0, wall_ms, run_total / wall_ms, wait_total / wall_ms, by_run, by_wait, fresh + skipped, skipped);
+
+				last_log = end.t_us;
+				skipped = 0;
+			}
+		});
+	}
+
 	std::string ps3k_spu_prof_report()
 	{
 		ps3k_spu_prof_start();
+		ps3k_hitch_watch_start();
 
 		std::unordered_map<u64, u32> counts;
 		u32 total, idle;

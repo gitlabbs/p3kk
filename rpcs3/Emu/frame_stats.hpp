@@ -25,6 +25,11 @@ namespace frame_stats
 	inline std::vector<float> g_ms;
 	inline std::chrono::steady_clock::time_point g_last{};
 
+	// Last frame that took longer than 50 ms (and under 1 s): its length in microseconds and a counter.
+	// The hitch watcher in perf_monitor.cpp polls these and explains what the threads did meanwhile.
+	inline std::atomic<u32> g_hitch_us{0};
+	inline std::atomic<u32> g_hitch_seq{0};
+
 	// DXT/BC textures decoded on the CPU because the GPU has no BC support (Xclipse): how much,
 	// and how long the RSX thread spent on it. Updated by the decoders, read by the sensor.
 	inline std::atomic<u64> g_dxt_levels{0};
@@ -79,6 +84,12 @@ namespace frame_stats
 			if (ms < 1000.0f && g_ms.size() < 4096)
 			{
 				g_ms.push_back(ms);
+
+				if (ms > 50.0f)
+				{
+					g_hitch_us.store(static_cast<u32>(ms * 1000.0f), std::memory_order_relaxed);
+					g_hitch_seq.fetch_add(1, std::memory_order_release);
+				}
 			}
 		}
 
