@@ -5,6 +5,7 @@
 // with RPCS3's own fmt (Utilities/StrFmt.h), so the text crosses here already formatted.
 
 #include "stdafx.h"
+#include "Utilities/Thread.h"
 
 LOG_CHANNEL(zerofg_log, "ZeroFG");
 
