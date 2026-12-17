@@ -327,6 +327,14 @@ namespace
 
 		new named_thread("PS3K SPU Sampler"sv, []
 		{
+			{
+				// Little cores only: the sampler must not compete with SPU/RSX/PPU for the fast ones.
+				cpu_set_t little;
+				CPU_ZERO(&little);
+				for (int c = 0; c < 4; c++) CPU_SET(c, &little);
+				::sched_setaffinity(0, sizeof(little), &little);
+			}
+
 			while (thread_ctrl::state() != thread_state::aborting)
 			{
 				thread_ctrl::wait_for(10000, false);
@@ -416,21 +424,6 @@ namespace
 			t.run_ns = run;
 			t.wait_ns = wait;
 
-			std::snprintf(path, sizeof(path), "/proc/self/task/%u/stat", tid);
-			const std::string st = ps3k_read_comm(path, 600);
-			if (const usz close = st.rfind(')'); close != std::string::npos && close + 2 < st.size())
-			{
-				t.state = st[close + 2];
-				// processor is field 39: 36 fields after the state.
-				const char* p = st.c_str() + close + 2;
-				for (int i = 0; i < 36 && p; i++)
-				{
-					p = std::strchr(p, ' ');
-					if (p) p++;
-				}
-				if (p) t.cpu = static_cast<int>(std::strtol(p, nullptr, 10));
-			}
-
 			if (!s_hw_names.count(tid))
 			{
 				std::snprintf(path, sizeof(path), "/proc/self/task/%u/comm", tid);
@@ -442,6 +435,23 @@ namespace
 		::closedir(d);
 	}
 
+	// Core a thread last ran on (field 39 of /proc stat); read only for the few threads a Hitch line names.
+	int ps3k_thread_cpu(u32 tid)
+	{
+		char path[64];
+		std::snprintf(path, sizeof(path), "/proc/self/task/%u/stat", tid);
+		const std::string st = ps3k_read_comm(path, 600);
+		const usz close = st.rfind(')');
+		if (close == std::string::npos || close + 2 >= st.size()) return -1;
+		const char* p = st.c_str() + close + 2;
+		for (int i = 0; i < 36 && p; i++)
+		{
+			p = std::strchr(p, ' ');
+			if (p) p++;
+		}
+		return p ? static_cast<int>(std::strtol(p, nullptr, 10)) : -1;
+	}
+
 	std::atomic<bool> s_hw_started{false};
 
 	void ps3k_hitch_watch_start()
@@ -450,7 +460,16 @@ namespace
 
 		new named_thread("PS3K Hitch Watch"sv, []
 		{
-			std::vector<ps3k_snap> ring(48); // 2.4 s of history
+			// The watcher must not take time from the cores the game needs: little cores only (its own
+			// snapshots showed up as 10-25% of a fast core in the first Hitch lines).
+			{
+				cpu_set_t little;
+				CPU_ZERO(&little);
+				for (int c = 0; c < 4; c++) CPU_SET(c, &little);
+				::sched_setaffinity(0, sizeof(little), &little);
+			}
+
+			std::vector<ps3k_snap> ring(24); // 2.4 s of history
 			usz head = 0, count = 0;
 			u32 seen = frame_stats::g_hitch_seq.load(std::memory_order_acquire);
 			u64 last_log = 0;
@@ -458,7 +477,7 @@ namespace
 
 			while (thread_ctrl::state() != thread_state::aborting)
 			{
-				thread_ctrl::wait_for(50000, false);
+				thread_ctrl::wait_for(100000, false);
 
 				if (Emu.IsStopped())
 				{
@@ -492,13 +511,13 @@ namespace
 				{
 					const ps3k_snap& c = ring[(now_i + ring.size() - k) % ring.size()];
 					begin = &c;
-					if (end.t_us - c.t_us >= hitch_us + 50'000) break;
+					if (end.t_us - c.t_us >= hitch_us + 100'000) break;
 				}
 				if (!begin || begin->t_us >= end.t_us) continue;
 
 				const double wall_ms = static_cast<double>(end.t_us - begin->t_us) / 1000.0;
 
-				struct row { std::string name; double run_ms; double wait_ms; int cpu; char state; };
+				struct row { std::string name; double run_ms; double wait_ms; u32 tid; };
 				std::vector<row> rows;
 				double run_total = 0, wait_total = 0;
 
@@ -512,14 +531,14 @@ namespace
 					if (run > 1.0 || wait > 1.0)
 					{
 						const auto n = s_hw_names.find(tid);
-						rows.push_back({n != s_hw_names.end() ? n->second : "?", run, wait, e.cpu, e.state});
+						rows.push_back({n != s_hw_names.end() ? n->second : "?", run, wait, tid});
 					}
 				}
 
 				std::string by_run, by_wait;
 				std::sort(rows.begin(), rows.end(), [](const row& a, const row& b) { return a.run_ms > b.run_ms; });
 				for (usz i = 0; i < rows.size() && i < 7; i++)
-					fmt::append(by_run, " %s %.0f%%(cpu%d)", rows[i].name, rows[i].run_ms / wall_ms * 100.0, rows[i].cpu);
+					fmt::append(by_run, " %s %.0f%%(cpu%d)", rows[i].name, rows[i].run_ms / wall_ms * 100.0, ps3k_thread_cpu(rows[i].tid));
 				std::sort(rows.begin(), rows.end(), [](const row& a, const row& b) { return a.wait_ms > b.wait_ms; });
 				for (usz i = 0; i < rows.size() && i < 5; i++)
 					fmt::append(by_wait, " %s %.0f%%", rows[i].name, rows[i].wait_ms / wall_ms * 100.0);
