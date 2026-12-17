@@ -3700,27 +3700,28 @@ static void ps3k_write_fault_report(int sig, siginfo_t* info, ucontext_t* contex
 	const int fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (fd < 0) return;
 
-	auto put = [&](const char* fmt, auto... args)
-	{
-		char line[700];
-		const int len = std::snprintf(line, sizeof(line), fmt, args...);
-		if (len > 0) (void)!::write(fd, line, static_cast<size_t>(std::min<int>(len, sizeof(line) - 1)));
-	};
+#define PS3K_PUT(...) \
+	do \
+	{ \
+		char line_[700]; \
+		const int len_ = std::snprintf(line_, sizeof(line_), __VA_ARGS__); \
+		if (len_ > 0) (void)!::write(fd, line_, static_cast<size_t>(std::min<int>(len_, sizeof(line_) - 1))); \
+	} while (0)
 
 	timespec rt{};
 	clock_gettime(CLOCK_REALTIME, &rt);
-	put("ps3k fault report #%u build=%s time=%lld\n", n, "dev", static_cast<long long>(rt.tv_sec));
-	put("signal=%d code=%d addr=0x%llx thread='%s' tid=%d\n", sig, info->si_code, static_cast<unsigned long long>(fault_at), tname, static_cast<int>(::gettid()));
-	put("fault mapping: %s\n", fw[0] ? fw : "(unmapped)");
+	PS3K_PUT("ps3k fault report #%u build=%s time=%lld\n", n, "dev", static_cast<long long>(rt.tv_sec));
+	PS3K_PUT("signal=%d code=%d addr=0x%llx thread='%s' tid=%d\n", sig, info->si_code, static_cast<unsigned long long>(fault_at), tname, static_cast<int>(::gettid()));
+	PS3K_PUT("fault mapping: %s\n", fw[0] ? fw : "(unmapped)");
 	const auto& mc = context->uc_mcontext;
 	char loc[256];
 	where(mc.pc, loc, sizeof(loc), nullptr);
-	put("pc=0x%llx %s\n", static_cast<unsigned long long>(mc.pc), loc);
+	PS3K_PUT("pc=0x%llx %s\n", static_cast<unsigned long long>(mc.pc), loc);
 	where(mc.regs[30], loc, sizeof(loc), nullptr);
-	put("lr=0x%llx %s\n", static_cast<unsigned long long>(mc.regs[30]), loc);
-	put("sp=0x%llx fp=0x%llx\n", static_cast<unsigned long long>(mc.sp), static_cast<unsigned long long>(mc.regs[29]));
+	PS3K_PUT("lr=0x%llx %s\n", static_cast<unsigned long long>(mc.regs[30]), loc);
+	PS3K_PUT("sp=0x%llx fp=0x%llx\n", static_cast<unsigned long long>(mc.sp), static_cast<unsigned long long>(mc.regs[29]));
 	for (int i = 0; i < 29; i += 4)
-		put("x%d=%llx x%d=%llx x%d=%llx x%d=%llx\n", i, static_cast<unsigned long long>(mc.regs[i]), i + 1,
+		PS3K_PUT("x%d=%llx x%d=%llx x%d=%llx x%d=%llx\n", i, static_cast<unsigned long long>(mc.regs[i]), i + 1,
 			static_cast<unsigned long long>(mc.regs[i + 1]), i + 2, static_cast<unsigned long long>(mc.regs[i + 2]),
 			i + 3, static_cast<unsigned long long>(mc.regs[i + 3]));
 
@@ -3735,20 +3736,21 @@ static void ps3k_write_fault_report(int sig, siginfo_t* info, ucontext_t* contex
 	}
 	const u64 lo_s = reinterpret_cast<u64>(stack_addr), hi_s = lo_s + stack_size;
 	u64 fp = mc.regs[29];
-	put("backtrace:\n");
+	PS3K_PUT("backtrace:\n");
 	for (int i = 0; i < 32 && fp >= lo_s && fp + 16 <= hi_s && (fp & 7) == 0; i++)
 	{
 		const u64 ret = reinterpret_cast<const u64*>(fp)[1];
 		const u64 next = reinterpret_cast<const u64*>(fp)[0];
 		where(ret, loc, sizeof(loc), nullptr);
-		put("  #%d 0x%llx %s\n", i, static_cast<unsigned long long>(ret), loc);
+		PS3K_PUT("  #%d 0x%llx %s\n", i, static_cast<unsigned long long>(ret), loc);
 		if (next <= fp) break;
 		fp = next;
 	}
 
-	put("breadcrumbs (newest highest number):\n");
+	PS3K_PUT("breadcrumbs (newest highest number):\n");
 	for (auto& c : s_ps3k_crumbs)
-		if (c[0]) put("  %s\n", c);
+		if (c[0]) PS3K_PUT("  %s\n", c);
+	#undef PS3K_PUT
 	::close(fd);
 }
 #else
